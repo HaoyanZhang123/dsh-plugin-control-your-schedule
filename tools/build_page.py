@@ -24,6 +24,11 @@ Translation rules (output/_probe/i18n/CONTRACT.md):
 The template map is injected ASCII-escaped on purpose: it is machine data, so
 the "no CJK outside the whitelist" gate stays strict for real page copy.
 
+The built-in prompt library lives in assets/builtin-prompts.json (one prompt,
+two languages). The build injects the localized list into the page variant
+(zh page gets zh, en page gets en) and the bilingual pair into the composer
+source, so both surfaces read the same single source of truth.
+
 Run with --check in CI to prove the committed client.js matches both pages
 byte for byte. No third-party dependencies.
 """
@@ -46,6 +51,14 @@ PKG = ROOT / "package.json"
 I18N = ROOT / "assets" / "i18n"
 EN_JSON = I18N / "en.json"
 EN_TEMPLATES = I18N / "en.templates.json"
+BUILTINS = ROOT / "assets" / "builtin-prompts.json"
+BUILTINS_PAGE_PLACEHOLDER = "/*__BUILTIN_PROMPTS__*/[]"
+BUILTINS_KEYS_PLACEHOLDER = "/*__BUILTIN_PROMPT_KEYS__*/[]"
+BUILTINS_CLIENT_PLACEHOLDER = "/*__BUILTIN_PROMPTS_I18N__*/{zh:[],en:[]}"
+PROMPT_LANGS = ("zh", "en")
+PROMPT_BODY_MAX = 20000
+PROMPT_TITLE_MAX = 120
+BUILTIN_ID = re.compile(r"^prompt_builtin_[a-z0-9_]{1,48}$")
 
 CJK = re.compile(r"[\u4e00-\u9fff]")
 TEXT_RE = re.compile(r">([^<>]+)<")
@@ -104,6 +117,84 @@ def load_dictionary() -> tuple[dict[str, str], dict]:
     if not isinstance(templates, dict):
         fail("en.templates.json must be an object of Chinese template -> English")
     return table, templates
+
+
+def load_builtins() -> dict:
+    """Read assets/builtin-prompts.json; it is the single source for built-in prompts."""
+    data = _read_json(BUILTINS, "builtin-prompts.json")
+    if not isinstance(data, dict) or not isinstance(data.get("prompts"), list):
+        fail("builtin-prompts.json must be an object with a prompts list")
+    prompts = data["prompts"]
+    if not prompts:
+        fail("builtin-prompts.json must contain at least one prompt")
+    seen: set[str] = set()
+    for index, item in enumerate(prompts):
+        label = "builtin-prompts.json prompt #%d" % (index + 1)
+        if not isinstance(item, dict):
+            fail(label + " is not an object")
+        prompt_id = item.get("id")
+        if not isinstance(prompt_id, str) or not BUILTIN_ID.match(prompt_id):
+            fail(label + " has an invalid id: %r" % (prompt_id,))
+        if prompt_id in seen:
+            fail("duplicate builtin prompt id: " + prompt_id)
+        seen.add(prompt_id)
+        for field, limit in (("title", PROMPT_TITLE_MAX), ("body", PROMPT_BODY_MAX)):
+            values = item.get(field)
+            if not isinstance(values, dict):
+                fail(label + " field %s must be an object with zh/en" % field)
+            for lang in PROMPT_LANGS:
+                value = values.get(lang)
+                if not isinstance(value, str) or not value.strip():
+                    fail("%s field %s.%s must be a non-empty string" % (label, field, lang))
+                if len(value) > limit:
+                    fail("%s field %s.%s exceeds %d chars" % (label, field, lang, limit))
+    return data
+
+
+def builtin_variant(data: dict, lang: str) -> list[dict]:
+    """Localized view of the built-in prompts: [{id, title, body}, ...]."""
+    if lang not in PROMPT_LANGS:
+        fail("unknown builtin prompt language: " + str(lang))
+    return [
+        {
+            "id": item["id"],
+            "title": item["title"][lang].strip(),
+            "body": item["body"][lang],
+        }
+        for item in data["prompts"]
+    ]
+
+
+def builtin_dedupe_keys(data: dict) -> list[str]:
+    """Title+NUL+body keys in both languages: lets the v5 -> v6 migration remove
+    stored copies of a built-in even when the page language differs from the data."""
+    keys: list[str] = []
+    for item in data["prompts"]:
+        for lang in PROMPT_LANGS:
+            keys.append(item["title"][lang] + "\u0000" + item["body"][lang])
+    return keys
+
+
+def _js_payload(value) -> str:
+    text = json.dumps(value, ensure_ascii=False, separators=(",", ":"))
+    return text.replace("</", "<\\/")
+
+
+def inject_page_builtins(page: str, prompts: list[dict], dedupe_keys: list[str]) -> str:
+    """Replace the page's builtin placeholders (after translation).
+
+    The displayed list is localized; the dedupe keys are ASCII-escaped so the
+    en page gate stays strict while the migration can still match both languages.
+    """
+    count = page.count(BUILTINS_PAGE_PLACEHOLDER)
+    if count != 1:
+        fail("paper-os.html must contain exactly one builtin prompt placeholder (found %d)" % count)
+    keys_count = page.count(BUILTINS_KEYS_PLACEHOLDER)
+    if keys_count != 1:
+        fail("paper-os.html must contain exactly one builtin dedupe-key placeholder (found %d)" % keys_count)
+    page = page.replace(BUILTINS_PAGE_PLACEHOLDER, _js_payload(prompts), 1)
+    keys_json = json.dumps(dedupe_keys, ensure_ascii=True, separators=(",", ":")).replace("</", "<\\/")
+    return page.replace(BUILTINS_KEYS_PLACEHOLDER, keys_json, 1)
 
 
 def _literal_inner(match: re.Match) -> str:
@@ -346,16 +437,18 @@ def inject_bootstrap(page: str, lang: str, templates: dict | None = None) -> str
     return page[:insert_at] + "\n  " + script + page[insert_at:]
 
 
-def build_zh_page(page: str, version: str) -> str:
+def build_zh_page(page: str, version: str, builtins_zh: list[dict], dedupe_keys: list[str]) -> str:
     page = _inject_version(page, version)
+    page = inject_page_builtins(page, builtins_zh, dedupe_keys)
     page = set_html_lang(page, "zh")
     return inject_bootstrap(page, "zh")
 
 
 def build_en_page(page: str, version: str, table: dict[str, str],
-                  templates: dict) -> tuple[str, dict]:
+                  templates: dict, builtins_en: list[dict], dedupe_keys: list[str]) -> tuple[str, dict]:
     page = _inject_version(page, version)
     page, stats = translate_page(page, table, templates)
+    page = inject_page_builtins(page, builtins_en, dedupe_keys)
     page = set_html_lang(page, "en")
     return inject_bootstrap(page, "en", templates), stats
 
@@ -391,8 +484,12 @@ def build_client() -> tuple[str, dict]:
     page = PAGE.read_text(encoding="utf-8")
     version = package_version()
     table, templates = load_dictionary()
-    zh = build_zh_page(page, version)
-    en, stats = build_en_page(page, version, table, templates)
+    builtins = load_builtins()
+    builtins_zh = builtin_variant(builtins, "zh")
+    builtins_en = builtin_variant(builtins, "en")
+    dedupe_keys = builtin_dedupe_keys(builtins)
+    zh = build_zh_page(page, version, builtins_zh, dedupe_keys)
+    en, stats = build_en_page(page, version, table, templates, builtins_en, dedupe_keys)
     info = {
         "zh_bytes": len(zh.encode("utf-8")),
         "en_bytes": len(en.encode("utf-8")),
@@ -403,9 +500,13 @@ def build_client() -> tuple[str, dict]:
     for marker in markers:
         if marker not in source:
             fail("client.src.js lost its %s placeholder" % marker)
+    if source.count(BUILTINS_CLIENT_PLACEHOLDER) != 1:
+        fail("client.src.js must contain exactly one builtin prompt placeholder")
+    client_builtins = _js_payload({"zh": builtins_zh, "en": builtins_en})
     output = (source.replace("__PAGE_B64_EN__", base64.b64encode(en.encode("utf-8")).decode("ascii"))
                     .replace("__PAGE_B64__", base64.b64encode(zh.encode("utf-8")).decode("ascii"))
                     .replace("__STICKY_ICON_JSON__", json.dumps(icon, ensure_ascii=False))
+                    .replace(BUILTINS_CLIENT_PLACEHOLDER, client_builtins)
                     .replace("__VERSION__", version))
     for marker in markers:
         if marker in output:

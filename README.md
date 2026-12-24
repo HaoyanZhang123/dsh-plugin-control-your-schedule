@@ -6,7 +6,7 @@
 <p align="center">Sticky notes, paper pages, calendar tasks, drawings and a reusable prompt library on one desk inside DSH.</p>
 <p align="center"><a href="README.zh.md">中文</a></p>
 
-> panel plugin v0.8.0
+> panel plugin v0.9.0
 
 <p align="center">
   <a href="https://nodejs.org/"><img src="https://img.shields.io/badge/Node.js-%E2%89%A522-339933" alt="Node.js 22 or newer"></a>
@@ -69,10 +69,10 @@ Switch in Settings → Appearance → "Desk look". It applies instantly without 
 
 ### Prompt library and composer entry
 
-- **Library**: the fifth dock app, seeded with five sample prompts. Search and pin from the list, edit title and multi-line body on the right, auto-saved. Body limit 20,000 characters, up to 300 prompts. New / duplicate / pin / delete, with confirmation on delete.
+- **Library**: the fifth dock app, with 21 built-in read-only prompts that ship with the plugin and are never written to your workspace. Search from the list; the order is your pinned prompts → built-ins (fixed order) → your other prompts. Your own prompts can be edited and auto-saved on the right; built-ins are read-only, can be duplicated into an editable personal copy, and are not removed by "Clear sample content". Body limit 20,000 characters, up to 300 of your own prompts. New / duplicate / pin / delete, with confirmation on delete.
 - **Use it while chatting**: every composer has a small "Prompts" button on the left of its tool row. It opens a list above the input; `↑↓` selects, `Enter` fills, `Esc` closes. **It only fills the draft**: an empty draft receives the whole prompt, a non-empty one gets an insert at the caret (single-step undo); a sending composer asks you to try again in a moment. It never writes the system prompt and never sends by itself.
 
-<img width="1400" alt="Prompt library with search, pinned rows and the editor" src="assets/screenshot-modern-prompts.webp">
+<img width="1400" alt="Prompt library with 21 read-only built-in prompts and the read-only editor" src="assets/screenshot-modern-prompts.webp">
 
 ### Drawing paper
 
@@ -95,7 +95,7 @@ Switch in Settings → Appearance → "Desk look". It applies instantly without 
 
 ### Data and upgrades
 
-- **Upgrades keep your data**: the workspace carries a version and a migration ladder (v1 → v5). The host writes `workspace.v<old>.backup.json` before a version change and keeps `workspace.prev.json` before every write. A workspace that fails validation opens **read-only** with the original stashed — it is never overwritten with the sample desk. Note that those two backup files cover the text only: page pictures live in the asset folder beside them.
+- **Upgrades keep your data**: the workspace carries a version and a migration ladder (v1 → v6). The host writes `workspace.v<old>.backup.json` before a version change and keeps `workspace.prev.json` before every write. v6 turns the prompt library into 21 read-only built-ins plus your own prompts: the old sample prompts are retired, stored copies with the same title and body as a built-in are de-duplicated on upgrade, and every other user prompt is kept verbatim. A workspace that fails validation opens **read-only** with the original stashed — it is never overwritten with the sample desk. Note that those two backup files cover the text only: page pictures live in the asset folder beside them.
 - **Switching away and back** restores windows and what each app was looking at (selected page, calendar day, sticky scroll, drawing page, settings section).
 
 ## Installation
@@ -110,7 +110,7 @@ DSH → Plugins → Add plugin, then enter:
 dsh-plugin-control-your-schedule
 ```
 
-A version can be pinned too: `dsh-plugin-control-your-schedule@0.8.0`.
+A version can be pinned too: `dsh-plugin-control-your-schedule@0.9.0`.
 
 ### From GitHub
 
@@ -164,7 +164,7 @@ State is kept per app, so switching back to DSH and returning puts you where you
 - Tested on Windows 11 with DSH 0.2.1-rc.2: install, sidebar, panel, data retention across reload and view switches, host persistence, export/import.
 - CI builds and runs the page contract, DOM nesting, host route and client syntax checks on **Windows, macOS and Ubuntu** runners.
 - **Not yet exercised on a real macOS or Linux DSH**: the data path uses `DSH_HOME` or `~/.dsh` and there are no platform-specific binaries. Please open an issue if something breaks.
-- Chinese and English pages are built from one source; sample content is generated in the language of first creation, and your own text is never translated.
+- Chinese and English pages are built from one source; sample content is generated in the language of first creation, built-in prompt titles and bodies follow the interface language, and your own text is never translated.
 
 ## Project structure
 
@@ -212,7 +212,7 @@ python smoke/run_all_checks.py --cdp
 
 ## Releases
 
-- Current version: **0.8.0**
+- Current version: **0.9.0**
 - [CHANGELOG.md](CHANGELOG.md) · [Releases](https://github.com/HaoyanZhang123/dsh-plugin-control-your-schedule/releases) · [npm](https://www.npmjs.com/package/dsh-plugin-control-your-schedule)
 
 ## License

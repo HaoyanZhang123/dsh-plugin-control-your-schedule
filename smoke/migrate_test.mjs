@@ -39,9 +39,26 @@ function loadMigrator(page) {
   const code = extractLadder(page);
   // The block only defines MIGRATIONS and P.migrateWorkspace; give it a P.
   const factory = new Function('P', code + '\nreturn P;');
+  const builtinFile = join(dirname(PAGE), 'builtin-prompts.json');
+  if (!existsSync(builtinFile)) throw new Error('builtin-prompts.json not found next to paper-os.html');
+  const builtinData = JSON.parse(readFileSync(builtinFile, 'utf8'));
+  const builtinZh = builtinData.prompts.map((item) => ({
+    id: item.id,
+    title: item.title.zh,
+    body: item.body.zh,
+  }));
+  const builtinKeys = [];
+  for (const item of builtinData.prompts) {
+    for (const lang of ['zh', 'en']) {
+      builtinKeys.push(item.title[lang] + '\u0000' + item.body[lang]);
+    }
+  }
   const P = {
     schemaVersion: Number(/P\.schemaVersion = (\d+);/.exec(page)[1]),
     TASK_PRIORITIES: [],
+    /* v5 -> v6 的「与内置同标题同正文的用户副本」去重需要真实的内置清单（zh 页数据）。 */
+    BUILTIN_PROMPTS: builtinZh,
+    BUILTIN_PROMPT_KEYS: builtinKeys,
   };
   factory(P);
   return P;
@@ -146,13 +163,10 @@ if (!result.ok) {
   if (snap.meta.migratedFrom === 1) ok('meta records migratedFrom=1');
   else bad('meta records migratedFrom=1', JSON.stringify(snap.meta.migratedFrom));
 
-  // v3 只做加法：提示词库出现，并铺上三条原生示例；别的既有内容不变。
-  const sampleIds = ['prompt_sample_research', 'prompt_sample_align', 'prompt_sample_agents', 'prompt_sample_depth', 'prompt_sample_comm'];
+  // v3 只做加法：提示词库出现；v6 起旧示例退役、内置提示词由代码提供，不落盘。
   const seeded = Array.isArray(snap.prompts) ? snap.prompts : [];
-  if (seeded.length === 5 && sampleIds.every((id) => seeded.some((p) => p.id === id))) ok('v1 -> v3 seeds the five native prompts');
-  else bad('v1 -> v3 seeds the five native prompts', JSON.stringify(seeded.map((p) => p.id)));
-  if (seeded.every((p) => p.sample === true)) ok('native prompts are marked as samples');
-  else bad('native prompts are marked as samples', JSON.stringify(seeded.map((p) => p.sample)));
+  if (seeded.length === 0) ok('v1 -> v6 carries no stored example prompts');
+  else bad('v1 -> v6 carries no stored example prompts', JSON.stringify(seeded.map((p) => p.id)));
 
   // --- v2 -> v3 carries every v2 value through untouched ---
   const v2 = JSON.parse(JSON.stringify(v1));
@@ -180,8 +194,8 @@ if (!result.ok) {
     same('v2 stickies preserved', s2.stickies, v2.stickies);
     same('v2 tasks preserved', s2.tasks, v2.tasks);
     same('v2 desktop preserved', s2.desktop, v2.desktop);
-    if (Array.isArray(s2.prompts) && s2.prompts.length === 5) ok('v2 -> v3 seeds the five native prompts');
-    else bad('v2 -> v3 seeds the five native prompts', JSON.stringify(s2.prompts && s2.prompts.length));
+    if (Array.isArray(s2.prompts) && s2.prompts.length === 0) ok('v2 -> v6 carries no stored example prompts');
+    else bad('v2 -> v6 carries no stored example prompts', JSON.stringify(s2.prompts && s2.prompts.length));
 
     // 一个含有提示词的 v3 快照原样保留
     const withPrompt = JSON.parse(JSON.stringify(s2));
@@ -217,8 +231,8 @@ if (!result.ok) {
     bad('v3 migrates', JSON.stringify(fromV3));
   } else {
     const s3 = fromV3.snapshot;
-    if (s3.version === 5 && P.schemaVersion === 5) ok('v3 migration reaches v5', 'v' + s3.version);
-    else bad('v3 migration reaches v5', 'v' + s3.version + ' / schema ' + P.schemaVersion);
+    if (s3.version === 6 && P.schemaVersion === 6) ok('v3 migration reaches v6', 'v' + s3.version);
+    else bad('v3 migration reaches v6', 'v' + s3.version + ' / schema ' + P.schemaVersion);
 
     const pinnedNote = s3.nodes.filter((node) => node.id === 'doc_welcome')[0];
     const plainNote = s3.nodes.filter((node) => node.id === 'doc_nopin')[0];
@@ -247,6 +261,38 @@ if (!result.ok) {
     else bad('v3 migration records migratedFrom=3', JSON.stringify(s3.meta.migratedFrom));
     if (JSON.stringify(v3Input) === JSON.stringify(v3)) ok('v3 input snapshot not mutated');
     else bad('v3 input snapshot not mutated', 'caller object was modified');
+  }
+
+  // --- v5 -> v6：旧示例退役；与内置同标题同正文的副本去重；其余用户提示词逐值保留 ---
+  const builtin = P.BUILTIN_PROMPTS[0];
+  const [builtinEnTitle, builtinEnBody] = P.BUILTIN_PROMPT_KEYS[1].split('\u0000');
+  const v5 = JSON.parse(JSON.stringify(snap));
+  v5.version = 5;
+  v5.prompts = [
+    { id: 'prompt_keep', title: '我的提示词', body: '只属于我的正文', pinned: true, createdAt: 11, updatedAt: 12 },
+    { id: 'prompt_dup_builtin', title: builtin.title, body: builtin.body, pinned: false, createdAt: 13, updatedAt: 14 },
+    { id: 'prompt_dup_builtin_en', title: builtinEnTitle, body: builtinEnBody, pinned: false, createdAt: 13, updatedAt: 14 },
+    { id: 'prompt_sample_agents', title: '多开子代理争最好效果', body: '你可以开很多的子代理，我要最好的效果。', pinned: false, sample: true, createdAt: 15, updatedAt: 16 },
+    { id: 'prompt_edited_sample', title: '改过的示例', body: '我改过它', pinned: false, sample: true, createdAt: 17, updatedAt: 18 },
+  ];
+  v5.meta = Object.assign({}, v5.meta, { promptsSeededAt: 1793600000000, sampleClearedAt: 1793600000000 });
+  const fromV5 = P.migrateWorkspace(JSON.parse(JSON.stringify(v5)));
+  if (!fromV5.ok) {
+    bad('v5 migrates to v6', JSON.stringify(fromV5));
+  } else {
+    const s5 = fromV5.snapshot;
+    if (s5.version === 6) ok('v5 migrates to v6', 'v' + s5.version);
+    else bad('v5 migrates to v6', 'v' + s5.version);
+    if (s5.prompts.length === 1 && s5.prompts[0].id === 'prompt_keep'
+        && s5.prompts[0].title === '我的提示词' && s5.prompts[0].body === '只属于我的正文'
+        && s5.prompts[0].pinned === true) ok('v5 -> v6 keeps unrelated user prompts verbatim');
+    else bad('v5 -> v6 keeps unrelated user prompts verbatim', JSON.stringify(s5.prompts));
+    if (!s5.prompts.some((p) => p.id === 'prompt_dup_builtin' || p.id === 'prompt_dup_builtin_en')) ok('v5 -> v6 drops a user copy identical to a builtin in either language');
+    else bad('v5 -> v6 drops a user copy identical to a builtin in either language', JSON.stringify(s5.prompts.map((p) => p.id)));
+    if (!s5.prompts.some((p) => p.sample === true)) ok('v5 -> v6 retires sample prompts (flag removed with them)');
+    else bad('v5 -> v6 retires sample prompts (flag removed with them)', JSON.stringify(s5.prompts));
+    if (!('promptsSeededAt' in s5.meta) && !('sampleClearedAt' in s5.meta)) ok('v5 -> v6 clears retired prompt-seeding meta');
+    else bad('v5 -> v6 clears retired prompt-seeding meta', JSON.stringify(s5.meta));
   }
 
   // Idempotent: migrating an already-current snapshot changes nothing.

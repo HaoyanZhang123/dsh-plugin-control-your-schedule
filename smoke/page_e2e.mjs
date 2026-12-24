@@ -1325,7 +1325,7 @@ const version = await ev('window.PaperOS.version');
 if (version && version !== '__PAGE_VERSION__') ok('page version injected by the build', String(version));
 else bad('page version injected by the build', String(version));
 const schema = await ev('window.PaperOS.schemaVersion');
-if (schema === 5) ok('schema is v5'); else bad('schema is v5', String(schema));
+if (schema === 6) ok('schema is v6'); else bad('schema is v6', String(schema));
 
 // The Chinese page is the source of truth: it runs with the zh runtime and F() keeps the wording.
 const zhRuntime = await ev('({ lang: (window.PaperOS && window.PaperOS.lang) || "", sample: window.PaperOS ? window.PaperOS.F("{n} 张纸页", 2) : "" })');
@@ -1334,10 +1334,18 @@ else bad('the Chinese page runs with P.lang=zh', JSON.stringify(zhRuntime));
 
 const seededPrompts = await run(function () {
   var P = window.PaperOS;
-  return { samples: P.data.getExampleCounts().prompts, total: P.data.listPrompts('').length };
+  var list = P.data.listPrompts('');
+  return {
+    stored: P.data.snapshotData().prompts.length,
+    builtins: list.filter(function (p) { return p.builtin; }).length,
+    user: list.filter(function (p) { return !p.builtin; }).length,
+    total: list.length,
+    firstId: list[0] ? list[0].id : ''
+  };
 });
-if (seededPrompts && seededPrompts.samples === 5) ok('first run seeds five sample prompts', JSON.stringify(seededPrompts));
-else bad('first run seeds five sample prompts', JSON.stringify(seededPrompts));
+if (seededPrompts && seededPrompts.stored === 0 && seededPrompts.builtins === 21 && seededPrompts.user === 0
+    && seededPrompts.total === 21 && seededPrompts.firstId === 'prompt_builtin_research') ok('first run stores no sample prompts and exposes 21 built-ins', JSON.stringify(seededPrompts));
+else bad('first run stores no sample prompts and exposes 21 built-ins', JSON.stringify(seededPrompts));
 
 await stageGuard("first open fills the work area");
 // --- first open fills the work area ---
@@ -3010,7 +3018,7 @@ const promptApi = await run(function () {
   var created = P.data.createPrompt({ title: '', body: '第一行标题取自正文\n第二行内容' });
   return {
     opened: !!w,
-    created: created ? { title: created.title, body: created.body, pinned: created.pinned, sample: created.sample } : null,
+    created: created ? { title: created.title, body: created.body, pinned: created.pinned, builtin: !!created.builtin } : null,
     count: P.data.listPrompts('').length
   };
 });
@@ -3020,8 +3028,8 @@ if (promptApi && promptApi.created && promptApi.created.title === '第一行标�
 else bad('empty title falls back to the first body line', JSON.stringify(promptApi && promptApi.created));
 if (promptApi && promptApi.created && promptApi.created.body.indexOf('\n') !== -1) ok('prompt body keeps its newlines');
 else bad('prompt body keeps its newlines', JSON.stringify(promptApi && promptApi.created));
-if (promptApi && promptApi.created && promptApi.created.sample === false) ok('user prompts are not marked as samples');
-else bad('user prompts are not marked as samples', JSON.stringify(promptApi && promptApi.created));
+if (promptApi && promptApi.created && promptApi.created.builtin === false) ok('user prompts are not marked as built-ins');
+else bad('user prompts are not marked as built-ins', JSON.stringify(promptApi && promptApi.created));
 
 const promptDom = await run(function () {
   var P = window.PaperOS;
@@ -3042,7 +3050,7 @@ if (promptDom && promptDom.listFound && promptDom.items >= 4) ok('prompt list re
 else bad('prompt list renders rows', JSON.stringify(promptDom));
 if (promptDom && promptDom.hasSearch) ok('prompt list has a search box');
 else bad('prompt list has a search box', JSON.stringify(promptDom));
-if (promptDom && promptDom.editorTitle === '调研同类产品再动手') ok('editor opens on the first prompt', promptDom.editorTitle);
+if (promptDom && promptDom.editorTitle === '调研同类产品') ok('editor opens on the first built-in prompt', promptDom.editorTitle);
 else bad('editor opens on the first prompt', JSON.stringify(promptDom && promptDom.editorTitle));
 
 await stageGuard("R8 提示词窗口：动作组贴右（D-05 口径：不用 marginLeft === \"auto\"）");
@@ -3107,11 +3115,13 @@ await send('Input.insertText', { text: '续写' });
 await sleep(520);
 const typedTitle = await run(function () {
   var t = document.querySelector('[data-testid="prompt-title"]');
-  var first = window.PaperOS.data.listPrompts('')[0];
+  var activeRow = document.querySelector('.prompt-item.is-active');
+  var activeId = activeRow ? activeRow.getAttribute('data-prompt-id') : '';
+  var current = activeId ? window.PaperOS.data.getPrompt(activeId) : null;
   return {
     value: t ? t.value : null,
     focused: document.activeElement === t,
-    stored: first ? first.title : null
+    stored: current ? current.title : null
   };
 });
 if (typedTitle && typedTitle.value === '打字标题续写') ok('typing into the title keeps focus past the autosave', typedTitle.value);
@@ -3128,11 +3138,13 @@ await send('Input.insertText', { text: '第二行' });
 await sleep(250);
 const typedBody = await run(function () {
   var b = document.querySelector('[data-testid="prompt-body"]');
-  var first = window.PaperOS.data.listPrompts('')[0];
+  var activeRow = document.querySelector('.prompt-item.is-active');
+  var activeId = activeRow ? activeRow.getAttribute('data-prompt-id') : '';
+  var current = activeId ? window.PaperOS.data.getPrompt(activeId) : null;
   return {
     value: b ? b.value : null,
     focused: document.activeElement === b,
-    stored: first ? first.body : null
+    stored: current ? current.body : null
   };
 });
 if (typedBody && typedBody.value === '第一行第二行') ok('typing into the body keeps focus past the autosave', typedBody.value);
@@ -3144,7 +3156,7 @@ else bad('the typed body reached the store', JSON.stringify(typedBody && typedBo
 
 const pinned = await run(function () {
   var P = window.PaperOS;
-  var first = P.data.listPrompts('')[0];
+  var first = P.data.listPrompts('').filter(function (p) { return !p.builtin; })[0];
   P.data.updatePrompt(first.id, { pinned: true });
   var listed = P.data.listPrompts('')[0];
   return { id: first.id, topId: listed.id, pinned: listed.pinned };
@@ -3163,7 +3175,7 @@ else bad('search matches body text and rejects misses', JSON.stringify(searched)
 
 const renamed = await run(function () {
   var P = window.PaperOS;
-  var first = P.data.listPrompts('')[0];
+  var first = P.data.listPrompts('').filter(function (p) { return !p.builtin; })[0];
   P.data.updatePrompt(first.id, { title: '改过的标题' });
   return P.data.getPrompt(first.id).title;
 });
@@ -3182,9 +3194,8 @@ else bad('prompt can be duplicated', JSON.stringify(duplicated));
 
 const deleted = await run(function () {
   var P = window.PaperOS;
-  var all = P.data.listPrompts('');
-  var victim = all[all.length - 1];
-  var before = all.length;
+  var victim = P.data.createPrompt({ title: '待删除', body: '只用于删除测试' });
+  var before = P.data.listPrompts('').length;
   P.data.deletePrompt(victim.id);
   return { before: before, after: P.data.listPrompts('').length, gone: P.data.getPrompt(victim.id) === null };
 });
@@ -3208,7 +3219,7 @@ const promptRoundTrip = await run(function () {
 if (promptRoundTrip && promptRoundTrip.kept && promptRoundTrip.kept.body === '第一行标题取自正文\n第二行内容' && promptRoundTrip.kept.title === '第一行标题取自正文') ok('prompt fields survive validate round-trip', JSON.stringify(promptRoundTrip.kept));
 else bad('prompt fields survive validate round-trip', JSON.stringify(promptRoundTrip));
 
-const promptSeeding = await run(function () {
+const promptMigration = await run(function () {
   var P = window.PaperOS;
   var snap = P.data.snapshotData();
   /* a v3 file written before the library existed has no prompts key at all */
@@ -3216,22 +3227,25 @@ const promptSeeding = await run(function () {
   legacy.version = 3;
   delete legacy.prompts;
   var legacyResult = P.ingestWorkspace(legacy);
-  /* but an explicitly emptied library (the user cleared the examples) must stay empty */
+  /* a v5 file with the library explicitly emptied must stay empty after v6 migration */
   var emptied = JSON.parse(JSON.stringify(snap));
+  emptied.version = 5;
   emptied.prompts = [];
   emptied.meta = Object.assign({}, emptied.meta, { sampleClearedAt: Date.now(), promptsSeededAt: Date.now() });
   var emptyResult = P.ingestWorkspace(emptied);
   return {
     legacyOk: legacyResult.ok,
     legacyCount: legacyResult.ok ? legacyResult.snapshot.prompts.length : -1,
+    legacyVersion: legacyResult.ok ? legacyResult.snapshot.version : -1,
     emptyOk: emptyResult.ok,
-    emptyCount: emptyResult.ok ? emptyResult.snapshot.prompts.length : -1
+    emptyCount: emptyResult.ok ? emptyResult.snapshot.prompts.length : -1,
+    emptyVersion: emptyResult.ok ? emptyResult.snapshot.version : -1
   };
 });
-if (promptSeeding && promptSeeding.legacyOk && promptSeeding.legacyCount === 5) ok('a v3 file without a prompts field gets the native samples', 'count=' + promptSeeding.legacyCount);
-else bad('a v3 file without a prompts field gets the native samples', JSON.stringify(promptSeeding));
-if (promptSeeding && promptSeeding.emptyOk && promptSeeding.emptyCount === 0) ok('an emptied prompt library is not refilled', 'count=' + promptSeeding.emptyCount);
-else bad('an emptied prompt library is not refilled', JSON.stringify(promptSeeding));
+if (promptMigration && promptMigration.legacyOk && promptMigration.legacyVersion === 6 && promptMigration.legacyCount === 0) ok('a v3 file without a prompts field migrates to v6 with no stored samples', JSON.stringify(promptMigration));
+else bad('a v3 file without a prompts field migrates to v6 with no stored samples', JSON.stringify(promptMigration));
+if (promptMigration && promptMigration.emptyOk && promptMigration.emptyVersion === 6 && promptMigration.emptyCount === 0) ok('an emptied v5 prompt library stays empty after migration', JSON.stringify(promptMigration));
+else bad('an emptied v5 prompt library stays empty after migration', JSON.stringify(promptMigration));
 
 const promptLimits = await run(function () {
   var P = window.PaperOS;
@@ -3271,28 +3285,43 @@ else bad('a non-array prompts field is refused', JSON.stringify(promptLimits && 
 if (promptLimits && promptLimits.tooMany === false) ok('a library past the entry limit is refused', 'limit=' + promptLimits.limit);
 else bad('a library past the entry limit is refused', JSON.stringify(promptLimits));
 
-const samples = await run(function () {
+const builtinBehavior = await run(function () {
   var P = window.PaperOS;
+  var list = P.data.listPrompts('');
+  var builtins = list.filter(function (p) { return p.builtin; });
+  var target = builtins[0];
+  var storedBefore = P.data.snapshotData().prompts.length;
   var counts = P.data.getExampleCounts();
-  var before = P.data.listPrompts('').length;
-  var removed = P.data.clearExamples();
-  var restored = P.data.insertSamplePrompts();
-  var backIds = P.data.listPrompts('').filter(function (p) { return p.sample; }).map(function (p) { return p.id; }).sort();
+  var cleared = P.data.clearExamples();
+  var updated = P.data.updatePrompt(target.id, { title: '不能改', body: '不能改', pinned: true });
+  var deleted = P.data.deletePrompt(target.id);
+  var storedAfter = P.data.snapshotData().prompts.length;
+  var still = P.data.getPrompt(target.id);
+  var copy = P.data.duplicatePrompt(target.id);
+  var copyListed = copy ? P.data.listPrompts('').filter(function (p) { return p.id === copy.id; })[0] : null;
   return {
-    samplePrompts: counts.prompts,
-    before: before,
-    cleared: removed.prompts.length,
-    after: P.data.listPrompts('').length - restored,
-    left: 0,
-    restored: restored,
-    backIds: backIds
+    count: builtins.length,
+    ids: builtins.map(function (p) { return p.id; }),
+    storedBefore: storedBefore,
+    storedAfter: storedAfter,
+    clearedPromptsField: Object.prototype.hasOwnProperty.call(cleared, 'prompts'),
+    countsPromptsField: Object.prototype.hasOwnProperty.call(counts, 'prompts'),
+    updated: updated,
+    deleted: deleted,
+    originalIntact: !!(still && still.builtin === true && still.title === target.title && still.body === target.body && still.pinned === false),
+    copyTitle: copy ? copy.title : '',
+    copyBodySame: !!(copy && copy.body === target.body),
+    copyIsUser: !!(copyListed && copyListed.builtin === false)
   };
 });
-if (samples && samples.samplePrompts >= 2 && samples.cleared === samples.samplePrompts && samples.left === 0 && samples.after === samples.before - samples.cleared) ok('sample prompts are counted and cleared with the other examples', JSON.stringify(samples));
-else bad('sample prompts are counted and cleared with the other examples', JSON.stringify(samples));
-const nativeIds = ['prompt_sample_agents', 'prompt_sample_align', 'prompt_sample_comm', 'prompt_sample_depth', 'prompt_sample_research'];
-if (samples && samples.restored === 5 && JSON.stringify(samples.backIds) === JSON.stringify(nativeIds)) ok('the native samples can be put back from the empty state', JSON.stringify(samples.backIds));
-else bad('the native samples can be put back from the empty state', JSON.stringify(samples && { restored: samples.restored, backIds: samples.backIds }));
+if (builtinBehavior && builtinBehavior.count === 21 && builtinBehavior.ids[0] === 'prompt_builtin_research' && builtinBehavior.ids[20] === 'prompt_builtin_red_team') ok('21 built-ins are listed in fixed order', JSON.stringify(builtinBehavior.ids));
+else bad('21 built-ins are listed in fixed order', JSON.stringify(builtinBehavior));
+if (builtinBehavior && builtinBehavior.updated === null && builtinBehavior.deleted === null && builtinBehavior.originalIntact) ok('built-ins refuse edit, pin and delete without changing', JSON.stringify({ updated: builtinBehavior.updated, deleted: builtinBehavior.deleted, intact: builtinBehavior.originalIntact }));
+else bad('built-ins refuse edit, pin and delete without changing', JSON.stringify(builtinBehavior));
+if (builtinBehavior && builtinBehavior.clearedPromptsField === false && builtinBehavior.countsPromptsField === false && builtinBehavior.storedBefore === builtinBehavior.storedAfter) ok('clearing examples leaves prompts untouched (no prompt examples remain)', JSON.stringify({ before: builtinBehavior.storedBefore, after: builtinBehavior.storedAfter }));
+else bad('clearing examples leaves prompts untouched (no prompt examples remain)', JSON.stringify(builtinBehavior));
+if (builtinBehavior && builtinBehavior.copyTitle === '调研同类产品 副本' && builtinBehavior.copyBodySame && builtinBehavior.copyIsUser) ok('a built-in can be duplicated into an editable user prompt', JSON.stringify({ title: builtinBehavior.copyTitle }));
+else bad('a built-in can be duplicated into an editable user prompt', JSON.stringify(builtinBehavior));
 
 await stageGuard("reload keeps data");
 // --- reload keeps data ---
@@ -4293,7 +4322,9 @@ const cross = await run(function () {
     var nameEl = rows[i].querySelector('.prompt-item__name');
     names.push(nameEl ? nameEl.textContent : '');
   }
-  var titles = P.data.listPrompts('').map(function (p) { return p.title; });
+  var all = P.data.listPrompts('');
+  var builtins = all.filter(function (p) { return p.builtin; });
+  var stored = P.data.snapshotData().prompts;
   var win = document.querySelector('.window[data-app=prompts]');
   var titleInput = document.querySelector('[data-testid=prompt-title]');
   var windowText = win ? win.innerText : '';
@@ -4301,12 +4332,17 @@ const cross = await run(function () {
   return {
     rows: rows.length,
     names: names,
-    titles: titles,
+    storedCount: stored.length,
+    userTitles: stored.map(function (p) { return p.title; }),
+    builtinCount: builtins.length,
+    builtinTitles: builtins.map(function (p) { return p.title; }),
+    builtinNames: names.slice(0, builtins.length),
+    untitledNames: names.slice(builtins.length),
     placeholder: titleInput ? titleInput.placeholder : '',
     /* 原来的状态行 [data-testid=prompt-heading] 已删；当前编辑对象改读标题输入框。 */
     editorTitle: titleInput ? titleInput.value : '',
     cjk: hits.length,
-    promptCount: P.data.listPrompts('').length,
+    promptCount: all.length,
     hasSnapshot: !!window.__SCHEDULE_HOST_SNAPSHOT__,
     hostMode: !!window.__SCHEDULE_HOST_MODE__,
     blocked: !!(P.storage && P.storage.blocked),
@@ -4315,20 +4351,26 @@ const cross = await run(function () {
 });
 /* The fixture itself must load, otherwise the assertions below would pass on a freshly
    seeded desk and prove nothing. */
-if (cross && cross.promptCount === 2 && cross.hasSnapshot && cross.hostMode && !cross.blocked) {
-  ok('the cross-language fixture loads as a host workspace', JSON.stringify({ rows: cross.rows, promptCount: cross.promptCount }));
+if (cross && cross.storedCount === 2 && cross.builtinCount === 21 && cross.promptCount === 23 && cross.hasSnapshot && cross.hostMode && !cross.blocked) {
+  ok('the cross-language fixture loads as a host workspace', JSON.stringify({ rows: cross.rows, stored: cross.storedCount, builtins: cross.builtinCount }));
 } else {
-  bad('the cross-language fixture loads as a host workspace', JSON.stringify(cross && { promptCount: cross.promptCount, hasSnapshot: cross.hasSnapshot, hostMode: cross.hostMode, blocked: cross.blocked, bootError: cross.bootError }));
+  bad('the cross-language fixture loads as a host workspace', JSON.stringify(cross && { stored: cross.storedCount, builtins: cross.builtinCount, promptCount: cross.promptCount, hasSnapshot: cross.hasSnapshot, hostMode: cross.hostMode, blocked: cross.blocked, bootError: cross.bootError }));
 }
-const crossTitlesClean = cross && Array.isArray(cross.titles) && cross.titles.length === 2
-  && cross.titles.every(function (one) { return one === ''; });
-if (crossTitlesClean) ok('a legacy sentinel title is normalised to an empty title in data', JSON.stringify(cross.titles));
-else bad('a legacy sentinel title is normalised to an empty title in data', JSON.stringify(cross && cross.titles));
+const crossTitlesClean = cross && Array.isArray(cross.userTitles) && cross.userTitles.length === 2
+  && cross.userTitles.every(function (one) { return one === ''; });
+if (crossTitlesClean) ok('a legacy sentinel title is normalised to an empty title in data', JSON.stringify(cross.userTitles));
+else bad('a legacy sentinel title is normalised to an empty title in data', JSON.stringify(cross && cross.userTitles));
 const crossPlaceholder = cross && cross.placeholder && !/[\u4e00-\u9fff]/.test(cross.placeholder);
-const crossNamesOk = cross && cross.rows === 2 && cross.names.length === 2
-  && cross.names.every(function (one) { return one === cross.placeholder; });
-if (crossPlaceholder && crossNamesOk) ok('both untitled prompts show the English placeholder', JSON.stringify(cross.names));
-else bad('both untitled prompts show the English placeholder', JSON.stringify(cross && { placeholder: cross.placeholder, names: cross.names, rows: cross.rows }));
+const crossNamesOk = cross && cross.rows === 23 && cross.untitledNames.length === 2
+  && cross.untitledNames.every(function (one) { return one === cross.placeholder; });
+if (crossPlaceholder && crossNamesOk) ok('both untitled user prompts show the English placeholder after the built-ins', JSON.stringify(cross.untitledNames));
+else bad('both untitled user prompts show the English placeholder after the built-ins', JSON.stringify(cross && { placeholder: cross.placeholder, names: cross.names, rows: cross.rows }));
+const crossBuiltinsEn = cross && cross.builtinNames.length === 21
+  && cross.builtinNames.every(function (one, i) { return one === cross.builtinTitles[i] && !/[\u4e00-\u9fff]/.test(one); })
+  && cross.builtinNames[0] === 'Research similar products'
+  && cross.builtinNames[20] === 'Limit · Red-team yourself';
+if (crossBuiltinsEn) ok('the English page renders all 21 translated built-in titles', JSON.stringify(cross.builtinNames.slice(0, 2)));
+else bad('the English page renders all 21 translated built-in titles', JSON.stringify(cross && { builtinNames: cross.builtinNames, builtinTitles: cross.builtinTitles }));
 const crossClean = cross && cross.cjk === 0 && !/[\u4e00-\u9fff]/.test(cross.editorTitle || '');
 if (crossClean) ok('an old workspace shows no CJK in the English prompt library', JSON.stringify({ cjk: cross.cjk, editorTitle: cross.editorTitle }));
 else bad('an old workspace shows no CJK in the English prompt library', JSON.stringify(cross && { cjk: cross.cjk, editorTitle: cross.editorTitle }));

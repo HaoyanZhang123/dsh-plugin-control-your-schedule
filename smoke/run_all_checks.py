@@ -108,7 +108,7 @@ BASE_EXPECTED = {
     "settings icon is a gear": "M19.1 12a7 7 0 0 0-.1-1.2l2-1.5",
     "desktop click dismiss": "bindDesktopDismiss",
     "page version placeholder": "__PAGE_VERSION__",
-    "schema is v5": "P.schemaVersion = 5;",
+    "schema is v6": "P.schemaVersion = 6;",
     "note block model": "/* @blocks-begin */",
     "note blocks are validated": "function normalizeNoteBlocks(raw)",
     "note blocks project to content": "function noteBlocksText(blocks)",
@@ -143,6 +143,10 @@ BASE_EXPECTED = {
     "prompt width sync": "function syncPromptBox()",
     "prompt snug class": ".prompts-app.is-snug",
     "prompt stacked class": ".prompts-app.is-stacked",
+    "builtin prompt source": "P.BUILTIN_PROMPTS = /*__BUILTIN_PROMPTS__*/[];",
+    "builtin prompt list order": "pinnedUser.concat(builtins, plainUser)",
+    "builtin prompt read-only guard": "if (isBuiltinPromptId(id)) return null;",
+    "v6 migration step": "5: function v5ToV6(raw)",
 }
 
 # --- K7 (0.5.0) 新增：--self-test 必须逐条把它们在内存里翻面，判定变红并点名 ---
@@ -617,12 +621,45 @@ def main() -> int:
         "composer entry uses captureInsertion": "captureInsertion",
         "composer entry inserts through insertText": "insertText",
         "composer entry reads the shared workspace route": "loadPrompts",
+        "composer embeds builtin prompt source": "/*__BUILTIN_PROMPTS_I18N__*/",
+        "composer merges builtins by language": "builtinPromptsFor(uiLang)",
     }
     missing_client = [label for label, needle in client_needles.items() if needle not in src_text]
     if missing_client:
         bad("composer prompt entry contract", "missing: " + ", ".join(missing_client))
     else:
         ok("composer prompt entry contract", "slot + public insertion API")
+
+    # --- built-in prompt library: one source, 21 entries, zh + en, no retired dev prompts ---
+    builtins_path = PLUGIN / "assets" / "builtin-prompts.json"
+    try:
+        builtin_data = json.loads(builtins_path.read_text(encoding="utf-8"))
+        builtin_prompts = builtin_data.get("prompts") if isinstance(builtin_data, dict) else None
+    except (OSError, ValueError):
+        builtin_prompts = None
+    if isinstance(builtin_prompts, list):
+        builtin_ids = [p.get("id") for p in builtin_prompts if isinstance(p, dict)]
+        builtin_ok = len(builtin_prompts) == 21 and len(set(builtin_ids)) == 21
+        forbidden_titles = {"schedule开发", "development开发", "skill开发"}
+        for item in builtin_prompts:
+            if not isinstance(item, dict):
+                builtin_ok = False
+                break
+            title = item.get("title") if isinstance(item.get("title"), dict) else {}
+            body = item.get("body") if isinstance(item.get("body"), dict) else {}
+            for lang in ("zh", "en"):
+                if not isinstance(title.get(lang), str) or not title.get(lang).strip():
+                    builtin_ok = False
+                if not isinstance(body.get(lang), str) or not body.get(lang).strip():
+                    builtin_ok = False
+            if title.get("zh") in forbidden_titles:
+                builtin_ok = False
+        if builtin_ok:
+            ok("builtin prompt library data", "21 entries, unique ids, zh + en titles and bodies")
+        else:
+            bad("builtin prompt library data", "expected 21 valid zh/en entries without the three dev-only prompts")
+    else:
+        bad("builtin prompt library data", "assets/builtin-prompts.json missing or malformed")
 
     # --- 提示词弹层：不再截断 8 条，且高度策略未被改动（D9） ---
     if "items.slice(0, 8)" in src_text:

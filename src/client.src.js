@@ -169,6 +169,7 @@ window.__ModuleLoader__.load({
         'prompt.untitled': '未命名提示词',
         'prompt.pinnedLabel': '已置顶',
         'prompt.pin': '置顶',
+        'prompt.builtin': '内置',
         'prompt.manage': '在便签里管理 ↗',
         'prompt.emptyBody': '这条提示词还没有正文。',
         'prompt.notReady': '输入框还没准备好，稍后再试。',
@@ -192,6 +193,7 @@ window.__ModuleLoader__.load({
         'prompt.untitled': 'Untitled prompt',
         'prompt.pinnedLabel': 'Pinned',
         'prompt.pin': 'Pinned',
+        'prompt.builtin': 'Built-in',
         'prompt.manage': 'Manage in the desk ↗',
         'prompt.emptyBody': 'This prompt has no text yet.',
         'prompt.notReady': 'The composer is not ready yet. Try again in a moment.',
@@ -395,13 +397,24 @@ window.__ModuleLoader__.load({
 
     /* ---------- prompt library: data + composer entry ---------- */
 
+    /* Built-in prompts: one source (assets/builtin-prompts.json), injected at build
+       for both languages so the composer and the desk page always agree. */
+    var BUILTIN_PROMPTS = /*__BUILTIN_PROMPTS_I18N__*/{zh:[],en:[]};
+
+    function builtinPromptsFor(lang) {
+      var table = BUILTIN_PROMPTS || {};
+      var list = lang === 'en' ? table.en : table.zh;
+      return Array.isArray(list) ? list : [];
+    }
+
     /* Composer-side view of the prompt list, derived from the cached workspace. */
-    var promptCache = { items: null, savedAt: 0, inflight: null };
+    var promptCache = { snapshot: null, savedAt: 0, inflight: null };
 
     /* @prompt-model-begin */
-    function normalizePrompts(snapshot) {
-      if (!snapshot || !Array.isArray(snapshot.prompts)) return [];
-      return snapshot.prompts.filter(function (item) {
+    /* 提示词列表顺序：用户置顶（更新时间倒序）→ 内置（固定顺序）→ 其他用户提示词。
+       Built-ins are read-only product content, never part of the stored snapshot. */
+    function normalizePrompts(snapshot, builtins) {
+      var user = snapshot && Array.isArray(snapshot.prompts) ? snapshot.prompts.filter(function (item) {
         return item && typeof item.id === 'string' && typeof item.body === 'string';
       }).map(function (item) {
         var title = typeof item.title === 'string' ? item.title : '';
@@ -418,11 +431,29 @@ window.__ModuleLoader__.load({
           body: item.body,
           pinned: !!item.pinned,
           updatedAt: Number(item.updatedAt) || 0,
+          builtin: false,
         };
-      }).sort(function (a, b) {
-        if (a.pinned !== b.pinned) return a.pinned ? -1 : 1;
-        return b.updatedAt - a.updatedAt;
+      }) : [];
+      user.sort(function (a, b) { return b.updatedAt - a.updatedAt; });
+      var preset = (Array.isArray(builtins) ? builtins : []).filter(function (item) {
+        return item && typeof item.id === 'string' && typeof item.body === 'string';
+      }).map(function (item) {
+        var title = typeof item.title === 'string' ? item.title : '';
+        return {
+          id: item.id,
+          title: title,
+          untitled: !title,
+          body: item.body,
+          pinned: false,
+          builtin: true,
+          updatedAt: 0,
+        };
       });
+      var presetIds = {};
+      preset.forEach(function (item) { presetIds[item.id] = true; });
+      user = user.filter(function (item) { return !presetIds[item.id]; });
+      return user.filter(function (item) { return item.pinned; })
+        .concat(preset, user.filter(function (item) { return !item.pinned; }));
     }
 
     /* Insert semantics, kept pure so it can be tested without a browser:
@@ -458,9 +489,9 @@ window.__ModuleLoader__.load({
     function loadPrompts(options) {
       if (promptCache.inflight) return promptCache.inflight;
       promptCache.inflight = loadWorkspace(options).then(function (data) {
-        promptCache.items = normalizePrompts(data.snapshot);
+        promptCache.snapshot = data.snapshot || null;
         promptCache.savedAt = Number(data.savedAt) || 0;
-        return promptCache.items;
+        return promptCache.snapshot;
       }).finally(function () {
         promptCache.inflight = null;
       });
@@ -494,8 +525,8 @@ window.__ModuleLoader__.load({
     function PromptEntry(props) {
       var inputActions = props && props.inputActions;
       var [open, setOpen] = React.useState(false);
-      var [items, setItems] = React.useState(promptCache.items || []);
-      var [status, setStatus] = React.useState(promptCache.items ? 'ready' : 'loading');
+      var [snapshot, setSnapshot] = React.useState(promptCache.snapshot);
+      var [status, setStatus] = React.useState(promptCache.snapshot ? 'ready' : 'loading');
       var [active, setActive] = React.useState(0);
       var [notice, setNotice] = React.useState('');
       var [pos, setPos] = React.useState(null);
@@ -522,9 +553,9 @@ window.__ModuleLoader__.load({
          edited a prompt since the cache was filled); the mount-time call rides
          the cache so a plugin start-up prefetch is not wasted. */
       var refresh = React.useCallback(function (force) {
-        setStatus(function (prev) { return promptCache.items ? prev : 'loading'; });
+        setStatus(function (prev) { return promptCache.snapshot ? prev : 'loading'; });
         loadPrompts({ force: !!force }).then(function (next) {
-          setItems(next);
+          setSnapshot(next);
           setStatus('ready');
           setActive(0);
         }).catch(function () {
@@ -550,6 +581,8 @@ window.__ModuleLoader__.load({
           }
         }
       }, []);
+
+      var items = normalizePrompts(snapshot, builtinPromptsFor(uiLang));
 
       /* Placement is viewport math on purpose: the popup is portaled to <body>
          (0.6.1), so `position: fixed` is relative to the viewport again. DSH
@@ -711,7 +744,9 @@ window.__ModuleLoader__.load({
             },
               React.createElement('span', { className: 'cys-prompt-pop__title' },
                 item.untitled ? textFor(uiLang, 'prompt.untitled') : item.title,
-                item.pinned ? React.createElement('span', { className: 'cys-prompt-pop__pin', 'aria-label': textFor(uiLang, 'prompt.pinnedLabel') }, textFor(uiLang, 'prompt.pin')) : null),
+                item.builtin
+                  ? React.createElement('span', { className: 'cys-prompt-pop__pin', 'data-builtin': 'true' }, textFor(uiLang, 'prompt.builtin'))
+                  : (item.pinned ? React.createElement('span', { className: 'cys-prompt-pop__pin', 'aria-label': textFor(uiLang, 'prompt.pinnedLabel') }, textFor(uiLang, 'prompt.pin')) : null)),
               React.createElement('span', { className: 'cys-prompt-pop__body' }, item.body)));
         }));
       }

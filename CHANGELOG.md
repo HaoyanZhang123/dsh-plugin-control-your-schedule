@@ -1,5 +1,25 @@
 # Changelog
 
+## [0.9.0] - 2026-12-24
+
+### 中文
+
+- 新增：**21 条只读内置提示词**随插件发布，覆盖调研同类产品、工具评估、代码与需求双审、科研现状梳理、需求对齐、交接、前端原型与「极限」系列方法提示词。它们由插件代码提供，不写入用户工作区，随插件版本统一更新。
+- 提示词库顺序为「你的置顶 → 内置（固定顺序）→ 其他自己的提示词」；内置条目带「内置」徽标与只读提示，可「复制一条」成自己的副本再改，也可以直接复制正文或在对话输入框里填入草稿。
+- 内置提示词随界面语言显示中文或英文（标题与正文均有中英两套）。原先的 5 条示例提示词退役：首次安装与迁移不再写入提示词；「清理示例内容」不再涉及提示词（纸页、便签、待办的示例内容不受影响）。
+- 数据版本 v5 → v6：升级时删除旧示例提示词（`sample`），删除与内置提示词同标题且同正文的用户副本，其余用户提示词逐值保留；内置提示词不落盘，不进入导出/导入快照。
+- 兼容性：旧版插件读到 v6 工作区会按既有保护只读打开；DSH 不支持已安装插件自动更新，升级需卸载后重装 0.9.0。
+- 门禁：迁移、提示词模型、真机页面、英文覆盖与静态契约测试同步更新；新增内置清单完整性（21 条、中英齐全、不含三条个人开发提示词）、只读拒绝编辑/置顶/删除、复制为个人副本、英文页 21 条内置标题渲染等断言。
+
+### English
+
+- Added: **21 read-only built-in prompts** ship with the plugin, covering competitor product research, tool evaluation, a combined engineering-and-requirements review, research status mapping, requirements alignment, handoff, frontend prototyping and the "Limit" series of method prompts. They live in plugin code rather than the user's workspace and update together with the plugin version.
+- Prompt library order is "your pinned prompts → built-ins (fixed order) → your other prompts". Built-ins carry a "Built-in" badge and a read-only note, can be duplicated into an editable personal copy, and can be copied as body text or inserted into the composer draft.
+- Built-in prompts follow the interface language with both Chinese and English titles and bodies. The former five sample prompts are retired: fresh installs and migrations no longer store prompts, and "Clear sample content" no longer touches prompts (sample pages, stickies and tasks are unchanged).
+- Data version v5 → v6: the upgrade removes old sample prompts (`sample`), removes stored copies whose title and body exactly match a built-in, and keeps every other user prompt verbatim. Built-ins are not stored in the workspace and do not appear in exported or imported snapshots.
+- Compatibility: older plugin versions open a v6 workspace read-only under the existing protection. DSH does not auto-update installed plugins; upgrade by uninstalling and reinstalling 0.9.0.
+- Gates: migration, prompt model, real-browser page, English coverage and static contract tests were updated. New assertions cover built-in library integrity (21 entries, both languages, none of the three personal development prompts), read-only refusal of edit/pin/delete, duplication into a personal copy, and all 21 English built-in titles rendering on the English page.
+
 ## [0.8.0] - 2026-11-20
 
 ### 便签支持待办清单（issue #3）

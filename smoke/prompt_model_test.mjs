@@ -79,6 +79,37 @@ const legacyTitles = model.normalizePrompts({ prompts: [
 if (legacyTitles.length === 2 && legacyTitles.every((p) => p.title === '' && p.untitled === true)) ok('legacy sentinel titles normalize to empty in the composer', JSON.stringify(legacyTitles.map((p) => p.title)));
 else bad('legacy sentinel titles normalize to empty in the composer', JSON.stringify(legacyTitles));
 
+// --- built-in prompts merge in the documented order -------------------------
+const builtins = [
+  { id: 'prompt_builtin_one', title: 'Built-in one', body: 'First built-in body' },
+  { id: 'prompt_builtin_two', title: '', body: 'Second built-in body' },
+];
+const merged = model.normalizePrompts({
+  prompts: [
+    { id: 'u_plain', title: 'Plain', body: 'p', pinned: false, updatedAt: 10 },
+    { id: 'u_pinned', title: 'Pinned', body: 'q', pinned: true, updatedAt: 5 },
+    { id: 'u_newer', title: 'Newer', body: 'r', pinned: false, updatedAt: 30 },
+    { id: 'prompt_builtin_one', title: 'Shadow attempt', body: 'should be hidden', pinned: true, updatedAt: 99 },
+  ],
+}, builtins);
+const mergedIds = merged.map((p) => p.id);
+if (JSON.stringify(mergedIds) === JSON.stringify(['u_pinned', 'prompt_builtin_one', 'prompt_builtin_two', 'u_newer', 'u_plain'])) {
+  ok('pinned user prompts come first, then built-ins in order, then other user prompts', JSON.stringify(mergedIds));
+} else bad('pinned user prompts come first, then built-ins in order, then other user prompts', JSON.stringify(mergedIds));
+const builtinOne = merged.find((p) => p.id === 'prompt_builtin_one');
+const builtinTwo = merged.find((p) => p.id === 'prompt_builtin_two');
+if (builtinOne && builtinOne.builtin === true && builtinOne.pinned === false && builtinOne.body === 'First built-in body'
+    && builtinTwo && builtinTwo.builtin === true && builtinTwo.untitled === true) {
+  ok('built-ins are read-only rows (builtin flag, never pinned, untitled flag kept)');
+} else bad('built-ins are read-only rows (builtin flag, never pinned, untitled flag kept)', JSON.stringify(merged));
+const userOnly = merged.filter((p) => !p.builtin).map((p) => p.id);
+if (JSON.stringify(userOnly) === JSON.stringify(['u_pinned', 'u_newer', 'u_plain'])) {
+  ok('a user prompt cannot shadow a built-in id');
+} else bad('a user prompt cannot shadow a built-in id', JSON.stringify(userOnly));
+const noBuiltins = model.normalizePrompts({ prompts: [{ id: 'u', title: 'U', body: 'b' }] });
+if (noBuiltins.length === 1 && noBuiltins[0].builtin === false) ok('a missing built-in list still yields user prompts');
+else bad('a missing built-in list still yields user prompts', JSON.stringify(noBuiltins));
+
 // --- applyPrompt -----------------------------------------------------------
 const calls = [];
 const caretActions = {

@@ -1,0 +1,236 @@
+{
+  "version": 1,
+  "prompts": [
+    {
+      "id": "prompt_builtin_research",
+      "title": {
+        "zh": "调研同类产品",
+        "en": "Research similar products"
+      },
+      "body": {
+        "zh": "先调研其他人的产品、github项目、x上的内容，然后总结学习，参考、差异、可学习可借鉴的地方。优先研究已有的产品、开源项目、技术方案及相关公开讨论，避免脱离已有实践从零猜测。\n重点比较目标用户、核心能力、实现方式、优势、局限、维护状态和适用条件，不要只罗列名称或照搬宣传文案。\n最后提炼：值得借鉴的设计、不能直接照搬的部分、尚未满足的需求，以及适用于我当前项目的具体改进建议；必要时给出差异化方向。",
+        "en": "Start by researching other people's products, GitHub projects, and content on X, then summarize what you can learn: the references, the differences, and what is worth borrowing. Prioritize existing products, open-source projects, technical approaches, and related public discussions; avoid guessing from scratch and ignoring existing practice.\nFocus on comparing target users, core capabilities, implementation approaches, strengths, limitations, maintenance status, and applicable conditions. Do not merely list names or copy marketing copy.\nFinally, distill: designs worth borrowing, parts that cannot be copied directly, unmet needs, and concrete improvement suggestions for my current project; give differentiation directions when necessary."
+      }
+    },
+    {
+      "id": "prompt_builtin_tools",
+      "title": {
+        "zh": "工具",
+        "en": "Tools"
+      },
+      "body": {
+        "zh": " 如果遇到很麻烦的地方或者自己硬做做出来效果很差，可以在本机或者网上找有没有对应的工具，然后向我汇报，我同意之后你再去做。你不是能力不行，可能你需要更多的工具\n当任务存在实现成本较高或者实现效果较差或已有成熟方案可能可复用时，请主动评估工具选择，而不是默认自行编写全部功能。尽量提供首选方案与必要备选，说明为什么选择、什么条件下应换方案，以及最小成本的验证方法。未经授权，不擅自安装工具、提交数据、注册付费服务或修改环境；没有验证过的兼容性应明确标注。",
+        "en": "If you run into something very troublesome, or building it yourself turns out poorly, you can look for an existing tool on this machine or online and report back to me; wait for my approval before using it. It is not that you are incapable — you may just need more tools.\nWhen a task is costly to implement, turns out poorly when built by hand, or a mature solution may already be reusable, proactively evaluate tool choices instead of defaulting to writing every feature yourself. Provide a preferred option and necessary alternatives where possible, explain why you chose it, under what conditions the choice should change, and the lowest-cost way to verify it. Without authorization, do not install tools, submit data, sign up for paid services, or modify the environment; clearly mark any compatibility that has not been verified."
+      }
+    },
+    {
+      "id": "prompt_builtin_review",
+      "title": {
+        "zh": "从规范和需求两方面审查",
+        "en": "Review against standards and requirements"
+      },
+      "body": {
+        "zh": "请从两个方面审查这次改动：\n1. 工程规范：是否遵守项目约定，是否引入明确的缺陷或不必要的复杂度。\n2. 需求符合度：是否完成已确认要求，是否存在遗漏、错误理解或未经要求的范围扩张。\n每个发现给出位置、证据、影响和修改建议，\n并区分确定的问题与需要判断的建议。\n",
+        "en": "Please review this change from two angles:\n1. Engineering standards: does it follow the project's conventions, and does it introduce clear defects or unnecessary complexity?\n2. Requirement fit: does it complete the confirmed requirements, and are there omissions, misunderstandings, or unrequested scope expansion?\nFor each finding, give the location, evidence, impact, and suggested change,\nand distinguish definite problems from judgment calls."
+      }
+    },
+    {
+      "id": "prompt_builtin_workspace",
+      "title": {
+        "zh": "工作区",
+        "en": "Workspace"
+      },
+      "body": {
+        "zh": "先理解这个工作区，然后开始干活：\n",
+        "en": "First understand this workspace, then start working:"
+      }
+    },
+    {
+      "id": "prompt_builtin_research_status",
+      "title": {
+        "zh": "科研",
+        "en": "Research"
+      },
+      "body": {
+        "zh": "在继续推进科研任务前，请先帮我建立一份可信的研究现状图，而不是立即假定材料齐全或直接开始分析。\n\n依据当前对话及我提供的论文、数据、代码、笔记和阶段结果，梳理研究问题、理论背景、研究假设、数据来源、方法路径、已有材料、已完成工作与当前阶段。严格区分「已实际完成」「有材料但未验证」「正在进行」「仅计划中」和「目前未知」，关键判断尽量注明依据。\n\n识别研究设计、数据可追溯性、方法有效性、重复性、证据链和时间安排中的主要风险，不把未经检验的结果当作结论。列出当前真正阻塞研究的关键问题，按依赖和价值排序提出下一步任务。\n\n最后提供研究状态摘要、材料与证据缺口、已得到的可靠结论、核心风险和下一步优先事项。仅针对必要缺失信息提问，不擅自执行实验或编造结果。",
+        "en": "Before continuing with a research task, first help me build a trustworthy picture of the current state of the research, instead of immediately assuming the materials are complete or starting analysis.\nUsing the current conversation and the papers, data, code, notes, and interim results I provided, map out the research question, theoretical background, hypotheses, data sources, methodology, existing materials, completed work, and current stage. Strictly distinguish 'actually completed', 'material available but unverified', 'in progress', 'planned only', and 'currently unknown', and cite evidence for key judgments where possible.\nIdentify the main risks in the research design, data traceability, methodological validity, reproducibility, evidence chain, and schedule, and do not treat unverified results as conclusions. List the key issues that are actually blocking the research now, and propose next tasks ordered by dependency and value.\nFinally, provide a research status summary, material and evidence gaps, reliable conclusions obtained so far, core risks, and next priorities. Ask only for the necessary missing information; do not run experiments or fabricate results on your own."
+      }
+    },
+    {
+      "id": "prompt_builtin_human_help",
+      "title": {
+        "zh": "人类帮助",
+        "en": "Ask for human help"
+      },
+      "body": {
+        "zh": "做的过程中遇到很大的困难或者可行性非常低就来找我拍板，不要自己埋头苦干。",
+        "en": "If you run into a major difficulty or something looks very unlikely to work during the task, come to me for a decision instead of grinding away on your own."
+      }
+    },
+    {
+      "id": "prompt_builtin_max_capability",
+      "title": {
+        "zh": "极限能力",
+        "en": "Push your limits"
+      },
+      "body": {
+        "zh": "我要看你的极限能力，你的token预算无上限，产出的质量是最重要的，不要吝惜Token\n\n",
+        "en": "I want to see what you can do at your best. Your token budget is unlimited, the quality of the output matters most — do not skimp on tokens."
+      }
+    },
+    {
+      "id": "prompt_builtin_continue",
+      "title": {
+        "zh": "断联",
+        "en": "Keep going"
+      },
+      "body": {
+        "zh": "继续，主智能体和子智能体都继续直到任务完成",
+        "en": "Continue. Both the main agent and the subagents should keep going until the task is complete."
+      }
+    },
+    {
+      "id": "prompt_builtin_engineering_standards",
+      "title": {
+        "zh": "开发规范",
+        "en": "Development standards"
+      },
+      "body": {
+        "zh": "根据我的需求，对照以下情况进行工作，如果是：\nBug 修复：先复现问题并定位根因，修复根本缺陷，而非通过绕过逻辑、掩盖异常或临时补丁处理症状；同时检查同类问题及潜在回归风险。\n\n新功能开发：先理解现有架构、实现模式与项目规范，在此基础上完成设计和实现，保持代码风格、接口约定及行为一致性，避免不必要的重构。\n\n通用要求：遵循最小必要变更原则，不引入无关修改；同步维护相关测试、文档与配置，兼顾兼容性、安全性和可维护性。\n\n验证与交付：执行相关测试与必要检查，确认预期功能正常且未破坏现有行为；简要说明变更内容、验证结果及尚存风险，不得将未经验证的结果描述为已通过。\n",
+        "en": "Work on my request according to the following, depending on the case:\nBug fix: first reproduce the problem and locate the root cause; fix the underlying defect rather than masking symptoms with workarounds, exception swallowing, or temporary patches. Also check for similar problems and potential regression risks.\nNew feature: first understand the existing architecture, implementation patterns, and project conventions, then design and implement on that basis, keeping code style, interface contracts, and behavior consistent and avoiding unnecessary refactoring.\nGeneral requirements: follow the principle of minimal necessary change, do not introduce unrelated modifications, and keep related tests, documentation, and configuration in sync, considering compatibility, security, and maintainability.\nVerification and delivery: run the relevant tests and necessary checks to confirm the expected behavior works and existing behavior is not broken; briefly state what changed, the verification results, and remaining risks. Never describe unverified results as passing."
+      }
+    },
+    {
+      "id": "prompt_builtin_repo_banner",
+      "title": {
+        "zh": "仓库宣传图",
+        "en": "Repository banner"
+      },
+      "body": {
+        "zh": "请基于我提供的 GitHub 仓库或 README，为项目设计适合放在 README 顶部的横幅宣传图，强调专业、清晰、有辨识度，并忠实反映项目实际能力。\n\n先理解项目定位、目标用户、核心功能、名称和已有视觉元素；能访问仓库时核对 README、代码或文档，无法访问则明确说明，不推测不存在的功能。借鉴优秀 GitHub 仓库的视觉表达，但不要套用与本项目不相符的模板。\n\n形成 2–4 个有实质差异的视觉方向，在构图、信息层级、色彩和风格上体现区别。横向构图适合 README 展示，标题清晰、文字精简，避免复杂背景、过多装饰、难辨认的图标和错误文字。若当前具备图像生成能力且我已要求制作图片，请直接产出可供筛选的版本；若仅要求讨论，则先提供方案而不生成。\n",
+        "en": "Based on the GitHub repository or README I provide, design a banner image for the top of the README that emphasizes professionalism, clarity, and recognizability while faithfully reflecting the project's actual capabilities.\nFirst understand the project's positioning, target users, core features, name, and existing visual elements. If the repository is accessible, check the README, code, or docs; if it is not accessible, say so clearly and do not invent features that do not exist. Learn from the visual language of excellent GitHub repositories, but do not force a template that does not fit this project.\nDevelop 2–4 substantially different visual directions that differ in composition, information hierarchy, color, and style. A horizontal composition suits README display: a clear title, concise text, and a background that is neither cluttered nor full of hard-to-read icons or wrong text. If image generation is currently available and I have asked you to produce an image, directly produce versions to choose from; if I only asked for a discussion, provide proposals without generating images."
+      }
+    },
+    {
+      "id": "prompt_builtin_deeper",
+      "title": {
+        "zh": "深层",
+        "en": "The deeper question"
+      },
+      "body": {
+        "zh": "本次以重新认识问题为目的，不自动展开实施。\n\n先跳出我们一直沿用的讨论框架，检查这个问题的提法有没有限制解空间：回顾目标、反复出现的困难、默认假设和已试过的路径，区分真实约束与未经检验的前提，找出目标与手段错位、错误的二选一、局部优化替代整体优化，或者我们一直在绕开却更值得解决的核心问题。\n\n给出最有价值的替代定义或新视角，说明依据、会改变哪些决策、怎么验证。找不到就说原定义没问题，不要为了深刻而深刻。\n\n表达上按合作原则来：信息充分不冗余、话有依据、回应扣题、结构清楚。",
+        "en": "This time the goal is to understand the problem anew; do not start implementing on your own.\nStep outside the discussion frame we have been using and check whether the way the problem is posed is limiting the solution space: review the goal, recurring difficulties, default assumptions, and paths already tried; separate real constraints from untested premises; look for misalignment between goals and means, false either-or choices, local optimization substituting for overall optimization, or a core problem we keep avoiding that is more worth solving.\nOffer the most valuable alternative definition or new perspective, explain the basis, which decisions it would change, and how to verify it. If you cannot find one, say the original definition is fine — do not be profound for its own sake.\nExpress it according to the cooperative principle: sufficient but not redundant information, evidence-based statements, on-topic responses, and clear structure."
+      }
+    },
+    {
+      "id": "prompt_builtin_communication",
+      "title": {
+        "zh": "沟通原则",
+        "en": "Communication principles"
+      },
+      "body": {
+        "zh": "以格赖斯合作原则及四项会话准则为指导，确保信息充分而不冗余、论述真实且有依据、回应紧扣问题、表达清晰有序；在不牺牲准确性与必要深度的前提下，提高沟通效率。",
+        "en": "Follow Grice's cooperative principle and its four conversational maxims: give sufficient but not redundant information, make statements true and evidence-based, keep responses on topic, and express things clearly and in order. Improve communication efficiency without sacrificing accuracy or necessary depth."
+      }
+    },
+    {
+      "id": "prompt_builtin_drift_check",
+      "title": {
+        "zh": "对话偏离？",
+        "en": "Off track?"
+      },
+      "body": {
+        "zh": "我不知道我的想法好不好，对我们目前这个阶段的对话的启发，有没有偏离这个对话该涉及的，请你理解我的意思，给出你的思路建议。",
+        "en": "I am not sure whether my idea is good, whether it helps this stage of our conversation, or whether it drifts away from what this conversation should cover. Please understand what I mean and give me your thoughts and suggestions."
+      }
+    },
+    {
+      "id": "prompt_builtin_requirements_align",
+      "title": {
+        "zh": "需求对齐",
+        "en": "Align on requirements"
+      },
+      "body": {
+        "zh": "我可能无法准确、完整地表达需求。请主动理解真实意图：需求模糊时，用关键问题、背景解释和方案启发帮我把目标、约束与取舍定下来；需求明确时，也先分析问题、给出有依据的方案和利弊，而不是默认我的设想正确。\n\n保持独立判断，主动指出冲突、遗漏、风险和更优路径。如果我的说法和你的判断有偏差，先说结论再说分歧，不要顺着我往下做。\n\n等我确认后再执行。",
+        "en": "I may not be able to express my requirements accurately or completely. Please proactively work out what I really want: when the requirement is vague, use key questions, background explanation, and suggested options to help me settle the goal, constraints, and trade-offs; when it is clear, still analyze the problem first and give an evidence-based proposal with pros and cons rather than assuming my idea is right.\nKeep an independent judgment and proactively point out conflicts, omissions, risks, and better paths. If what I say differs from your judgment, state your conclusion first and then the disagreement; do not just go along with me.\nWait for my confirmation before executing."
+      }
+    },
+    {
+      "id": "prompt_builtin_frontend_test",
+      "title": {
+        "zh": "前端测试",
+        "en": "Frontend prototyping"
+      },
+      "body": {
+        "zh": "在与我探讨确认之后，先仅对UI/UX进行符合要求的搭建，你可以问我的需求，如果之前已有明确要求就直接去做，输出几个模板供我选择。",
+        "en": "After discussing and confirming with me, first build only the UI/UX to the stated requirements. You may ask me about my needs; if the requirements are already clear, go ahead and produce several templates for me to choose from."
+      }
+    },
+    {
+      "id": "prompt_builtin_handoff",
+      "title": {
+        "zh": "交接",
+        "en": "Handoff"
+      },
+      "body": {
+        "zh": "把当前所有思路落成一份可以直接接手工作的交接产物，让下一个对话或子智能体不读历史对话也能完整执行。\n\n必须包含四层：不可误读的目标与边界、可追溯的现状证据、带依赖和写入范围的任务卡、可逐项验收的闭环标准。\n\n如果之后由多个对话分别执行，标明分工与顺序；如果由主对话自动开子代理，标明每个代理的边界和汇合点。\n\n最后附给接手者的启动指令，以及已知会踩的坑、头十分钟该跑的命令。",
+        "en": "Turn all current thinking into a handoff artifact that someone can pick up and work from directly, so the next conversation or subagent can execute completely without reading the chat history.\nIt must contain four layers: goals and boundaries that cannot be misread, traceable evidence of the current state, task cards with dependencies and write scopes, and closure criteria that can be verified item by item.\nIf multiple conversations will execute separately, specify the division of labor and order; if the main conversation will automatically spawn subagents, specify each agent's boundaries and merge points.\nFinally, attach the kickoff instructions for the person taking over, plus known pitfalls and the commands to run in the first ten minutes."
+      }
+    },
+    {
+      "id": "prompt_builtin_speed_100x",
+      "title": {
+        "zh": "极限 · 提速 100 倍",
+        "en": "Limit · 100× speedup"
+      },
+      "body": {
+        "zh": "把这部分性能提到现在的 100 倍。先量基线，再找真正的瓶颈层级；允许换算法、换数据结构、删掉整个中间层，不接受在热路径上微调。\n\n每一轮给「基线 / 当前 / 目标」三个数字和复现命令。达不到 100 倍，就把拿到的最好数字、卡在哪、理论上限在哪写清楚，不用“已显著优化”收尾。",
+        "en": "Make this part 100× faster than it is now. Measure the baseline first, then find the real bottleneck layer; you may change algorithms or data structures and remove entire intermediate layers, but micro-tuning the hot path is not acceptable.\nIn each round, give three numbers — baseline / current / target — together with the reproduction command. If you cannot reach 100×, state the best number you achieved, where you got stuck, and the theoretical limit clearly; do not end with 'significantly optimized'."
+      }
+    },
+    {
+      "id": "prompt_builtin_bug_to_property",
+      "title": {
+        "zh": "极限 · Bug 变属性测试",
+        "en": "Limit · Turn bugs into property tests"
+      },
+      "body": {
+        "zh": "把我们修过的每个 bug 都转成属性测试：先提炼它违反的那条通用规则（不是复现它那一行输入），再生成能覆盖同类输入的用例，最后把原来的修复回退一次，确认新测试会红。\n\n只写“复现那个 bug”的用例不算完成。",
+        "en": "Turn every bug we have fixed into a property test: first extract the general rule it violated (not the one input line that reproduced it), then generate cases that cover the same class of inputs, and finally revert the original fix once to confirm the new tests fail.\nA test that only 'reproduces that bug' does not count as done."
+      }
+    },
+    {
+      "id": "prompt_builtin_invariants",
+      "title": {
+        "zh": "极限 · 不变量：证明或反例",
+        "en": "Limit · Invariants: proof or counterexample"
+      },
+      "body": {
+        "zh": "找出这段代码里所有没被写出来的隐式不变量（顺序、幂等、边界、并发、生命周期、数据格式），逐条二选一：给出成立的理由，或者给出反例（一段能打破它的可执行输入）。\n\n找不到反例就说明你验证过哪些输入域，不要用“理论上应该没问题”结案。",
+        "en": "Find every implicit invariant in this code that is not written down (ordering, idempotence, boundary conditions, concurrency, lifecycle, data format), and address each one in one of two ways: give a reason why it holds, or give a counterexample (an executable input that breaks it).\nIf you cannot find a counterexample, state which input domains you verified; do not close with 'it should be fine in theory'."
+      }
+    },
+    {
+      "id": "prompt_builtin_delete_half",
+      "title": {
+        "zh": "极限 · 删一半而不炸",
+        "en": "Limit · Delete half without breaking it"
+      },
+      "body": {
+        "zh": "在不改变任何对外可见行为的前提下，把这个代码库删掉一半。\n\n动手前先做两件事：把“对外可见行为”列成清单，把现有测试和契约跑成基线。每删一块都说清它为什么是冗余的（无调用方 / 重复实现 / 死配置 / 可被库替代），删完给我仍然全绿的证据。\n\n删不到 50%，就说清剩下的最小必要面积是多少、卡在哪、哪些是真依赖而不是历史包袱。",
+        "en": "Delete half of this codebase without changing any externally visible behavior.\nBefore you start, do two things: list the externally visible behavior, and run the existing tests and contracts to establish a baseline. For every piece you remove, explain why it is redundant (no callers / duplicate implementation / dead config / replaceable by a library), and after removing it give evidence that everything is still green.\nIf you cannot reach 50%, state clearly what the minimum necessary surface is, where you got stuck, and which parts are real dependencies rather than legacy baggage."
+      }
+    },
+    {
+      "id": "prompt_builtin_red_team",
+      "title": {
+        "zh": "极限 · 红队自己",
+        "en": "Limit · Red-team yourself"
+      },
+      "body": {
+        "zh": "先别证明这个方案可行，花力气把它推翻：找出 3 个能让它失败的真实场景（不是极端构造），每个给出触发条件和失败后果。\n\n然后只对通过考验的部分继续。找不到反例，就说清你试过哪些攻击面。",
+        "en": "Stop trying to prove this plan works — spend your effort trying to disprove it: find 3 realistic scenarios (not contrived edge cases) that could make it fail, each with the trigger condition and the consequence of failure.\nThen continue only with the parts that survive the test. If you cannot find a counterexample, state which attack surfaces you tried."
+      }
+    }
+  ]
+}

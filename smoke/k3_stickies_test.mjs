@@ -863,12 +863,23 @@ const emptyState = await run(function () {
   var win = document.querySelector('.window[data-app="prompts"]');
   var empty = win ? win.querySelector('.prompts-empty') : null;
   var bar = win ? win.querySelector('.prompts-main__bar') : null;
-  return { prompts: P.data.listPrompts('').length, empty: !!empty, barHidden: !!(bar && bar.hidden) };
+  var active = win ? win.querySelector('.prompt-item.is-active') : null;
+  var titleInput = win ? win.querySelector('[data-testid="prompt-title"]') : null;
+  var list = P.data.listPrompts('');
+  return {
+    prompts: list.length,
+    stored: P.data.snapshotData().prompts.length,
+    builtins: list.filter(function (p) { return p.builtin; }).length,
+    emptyHidden: !empty || empty.hidden,
+    barVisible: !!(bar && !bar.hidden),
+    activeId: active ? active.getAttribute('data-prompt-id') : '',
+    readOnly: !!(titleInput && titleInput.readOnly)
+  };
 });
-if (emptyState && emptyState.prompts === 0 && emptyState.empty) ok('prompts empty state renders when the library is empty', JSON.stringify(emptyState));
-else bad('prompts empty state renders when the library is empty', JSON.stringify(emptyState));
-if (emptyState && emptyState.barHidden) ok('the prompt bar stays hidden while nothing is selected', JSON.stringify(emptyState));
-else bad('the prompt bar stays hidden while nothing is selected', JSON.stringify(emptyState));
+if (emptyState && emptyState.stored === 0 && emptyState.builtins === 21 && emptyState.prompts === 21) ok('deleting every user prompt leaves the 21 built-ins', JSON.stringify(emptyState));
+else bad('deleting every user prompt leaves the 21 built-ins', JSON.stringify(emptyState));
+if (emptyState && emptyState.emptyHidden && emptyState.barVisible && emptyState.activeId === 'prompt_builtin_research' && emptyState.readOnly) ok('the prompt window opens on a read-only built-in instead of an empty state', JSON.stringify(emptyState));
+else bad('the prompt window opens on a read-only built-in instead of an empty state', JSON.stringify(emptyState));
 
 const longContent = await run(function () {
   var P = window.PaperOS;
@@ -1042,7 +1053,7 @@ else bad('a newer-version workspace boots read-only', JSON.stringify({ ready: ne
 if (readOnly && (readOnly.noticeText || readOnly.bodyText)) ok('the read-only state is explained on screen', JSON.stringify(readOnly));
 else bad('the read-only state is explained on screen', JSON.stringify(readOnly));
 
-/* English variant: empty prompts copy is not CJK */
+/* English variant: the built-in prompt library is translated and shows no CJK */
 if (PAGE_EN_URL) {
   await send('Emulation.clearDeviceMetricsOverride');
   await send('Emulation.setDeviceMetricsOverride', { width: 1400, height: 900, deviceScaleFactor: 1, mobile: false });
@@ -1053,17 +1064,31 @@ if (PAGE_EN_URL) {
   await waitAnimationsIdle(40);
   const english = await run(function () {
     var P = window.PaperOS;
-    P.data.listPrompts('').forEach(function (one) { P.data.deletePrompt(one.id); });
+    /* storage may still hold Chinese user prompts written earlier in this run:
+       remove every user prompt (built-in ids are refused as read-only) so the
+       window shows only the translated built-ins. */
+    P.data.snapshotData().prompts.forEach(function (one) { P.data.deletePrompt(one.id); });
     P.wm.open('prompts');
     var win = document.querySelector('.window[data-app="prompts"]');
-    var empty = win ? win.querySelector('.prompts-empty') : null;
-    var text = empty ? String(empty.textContent || '') : '';
-    return { lang: P.lang || '', title: text.slice(0, 60), cjk: (text.match(/[\u4e00-\u9fff]/g) || []).length, empty: !!empty };
+    var text = win ? String(win.innerText || '') : '';
+    var titleInput = win ? win.querySelector('[data-testid="prompt-title"]') : null;
+    var rows = win ? win.querySelectorAll('[data-testid="prompt-item"]') : [];
+    var firstName = rows.length ? (rows[0].querySelector('.prompt-item__name') || {}).textContent : '';
+    var list = P.data.listPrompts('');
+    return {
+      lang: P.lang || '',
+      title: text.slice(0, 60),
+      cjk: (text.replace(/屿/g, '').match(/[\u4e00-\u9fff]/g) || []).length,
+      editorTitle: titleInput ? titleInput.value : '',
+      firstRow: firstName || '',
+      builtins: list.filter(function (p) { return p.builtin; }).length
+    };
   });
-  if (enReady && english && english.empty && english.cjk === 0) ok('the English prompts empty state has no CJK copy', JSON.stringify(english));
-  else bad('the English prompts empty state has no CJK copy', JSON.stringify({ ready: enReady, english: english }));
+  if (enReady && english && english.lang === 'en' && english.builtins === 21 && english.cjk === 0
+      && english.editorTitle === 'Research similar products' && english.firstRow === 'Research similar products') ok('the English prompt library shows translated built-ins with no CJK', JSON.stringify(english));
+  else bad('the English prompt library shows translated built-ins with no CJK', JSON.stringify({ ready: enReady, english: english }));
 } else {
-  bad('the English prompts empty state has no CJK copy', 'no English page variant in client.js');
+  bad('the English prompt library shows translated built-ins with no CJK', 'no English page variant in client.js');
 }
 
 if (pageErrors.length) bad('no page exceptions during the K3 assertions', pageErrors.slice(0, 3).join(' | '));

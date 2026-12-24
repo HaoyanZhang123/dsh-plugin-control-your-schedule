@@ -2978,8 +2978,9 @@ html[data-theme="dark"] .desk-notice__mark {
   margin-top: 2px;
 }
 
-.prompts-sample-badge {
+.prompts-builtin-badge {
   display: inline-flex;
+  flex: 0 0 auto;
   align-items: center;
   padding: 0 4px;
   border: 1px solid rgba(185, 111, 80, 0.4);
@@ -2987,6 +2988,7 @@ html[data-theme="dark"] .desk-notice__mark {
   color: var(--clay-deep);
   font-size: 10.5px;
   letter-spacing: 0.12em;
+  white-space: nowrap;
 }
 
 /* 提示词排版只看「窗口自己多宽」，不看视口：窗口被拖窄时视口不变，媒体查询感知不到。
@@ -8423,7 +8425,7 @@ html[data-theme="dark"] .prompt-item__index {
   color: rgba(217, 217, 217, 0.5);
 }
 
-html[data-theme="dark"] .prompts-sample-badge,
+html[data-theme="dark"] .prompts-builtin-badge,
 html[data-theme="dark"] .prompts-empty__mark {
   border-color: rgba(216, 150, 120, 0.45);
   color: #d89678;
@@ -10674,7 +10676,7 @@ html[data-skin="modern"] .prompt-item__excerpt {
   line-height: 1.6;
 }
 
-html[data-skin="modern"] .prompts-sample-badge {
+html[data-skin="modern"] .prompts-builtin-badge {
   border: 1px solid var(--m-line-strong);
   border-radius: 5px;
   color: var(--m-text-3);
@@ -12634,10 +12636,11 @@ html[data-skin="modern"] .tour__btn:focus-visible {
   P.codename = '纸屿';
   /* 版本号由 tools/build_page.py 从 package.json 注入，页面里不再有第二份事实源。 */
   P.version = '__PAGE_VERSION__';
-  /* v5: 纸页笔记从纯文本正文升级为「文字块 + 图片块」混排。
+  /* v6: 21 条只读内置提示词随插件发布（不进用户工作区），旧示例提示词退役。
+     v5: 纸页笔记从纯文本正文升级为「文字块 + 图片块」混排。
      node.content 保留为 blocks 的只读投影（搜索 / 摘要 / 字数 / 导出可用），
      图片字节不进快照，只存 assetId，见 plugin/index.js 的资产路由。 */
-  P.schemaVersion = 5;
+  P.schemaVersion = 6;
 
   /* ---------------- 语言与带参句子 ----------------
      页面源只有中文（唯一 UI 事实源）。构建把 window.__PAPER_LANG__ 注入 <head>，
@@ -12717,56 +12720,14 @@ html[data-skin="modern"] .tour__btn:focus-visible {
      ============================================================ */
 
 
+  /* 内置提示词：唯一来源 assets/builtin-prompts.json，由 tools/build_page.py 按页面语言注入。
+     它们是只读产品内容：不写进 workspace.json，不参与「清理示例内容」，也不能被编辑或删除。 */
+  P.BUILTIN_PROMPTS = /*__BUILTIN_PROMPTS__*/[];
+  /* 升级去重键：中英两套「标题 \\0 正文」，构建期 ASCII 转义注入，跨语言也能认出同一份内置提示词。 */
+  P.BUILTIN_PROMPT_KEYS = /*__BUILTIN_PROMPT_KEYS__*/[];
+
   /* @migrate-begin */
 
-  /* 原生示例提示词：唯一一份定义。
-     五条都用 sample: true 标记，随「清除示例」一起清掉；id 固定，重复落地不会长出第二份。
-     放在迁移块里，是因为 createSeed、v2→v3 迁移、以及"读到缺少 prompts 的旧文件"三处都要用它，
-     而迁移块是本文件唯一会被单独抽出跑测试的片段。 */
-  P.SAMPLE_PROMPTS = [
-    {
-      id: 'prompt_sample_research',
-      title: '调研同类产品再动手',
-      body: '先调研其他人的产品、github项目、x上的内容，然后总结学习，参考、差异、可学习可借鉴的地方。'
-    },
-    {
-      id: 'prompt_sample_align',
-      title: '先对齐需求再动手',
-      body: '我可能对自己的需求和项目的表述不清楚，请你理解我的意思和需求，给出你的方案思路建议，有需要补充的信息跟我说，和我讨论确定之后再去做。'
-    },
-    {
-      id: 'prompt_sample_agents',
-      title: '多开子代理争最好效果',
-      body: '你可以开很多的子代理，我要最好的效果。'
-    },
-    {
-      id: 'prompt_sample_depth',
-      title: '深层',
-      body: '在我们反复讨论过的所有问题中，有没有一个更深层次的问题，是我一直在围着它打转，却始终没有真正问出口的？'
-    },
-    {
-      id: 'prompt_sample_comm',
-      title: '沟通原则',
-      body: '以格赖斯合作原则及四项会话准则为指导，确保信息充分而不冗余、论述真实且有依据、回应紧扣问题、表达清晰有序；在不牺牲准确性与必要深度的前提下，提高沟通效率。'
-    }
-  ];
-
-  function freshSamplePrompts(now) {
-    var stamp = Number(now) || Date.now();
-    return P.SAMPLE_PROMPTS.map(function (item, index) {
-      var at = stamp - (index + 1) * 6000;
-      return {
-        id: item.id,
-        title: item.title,
-        body: item.body,
-        pinned: false,
-        sample: true,
-        createdAt: at,
-        updatedAt: at
-      };
-    });
-  }
-  P.freshSamplePrompts = freshSamplePrompts;
   var MIGRATIONS = {
     1: function v1ToV2(raw) {
       var out = JSON.parse(JSON.stringify(raw));
@@ -12797,15 +12758,12 @@ html[data-skin="modern"] .tour__btn:focus-visible {
       return out;
     },
     2: function v2ToV3(raw) {
-      /* v3 只做加法：多一份提示词库。既有节点/便签/待办/桌面一字不动，
-         这样"升级不丢数据"在 v2→v3 上也是逐值可验证的。 */
+      /* v3 只做加法：多一份提示词库。既有节点/便签/待办/桌面一字不动。
+         v6 起示例提示词退役、内置提示词由代码提供：缺省给空数组，不铺任何东西。 */
       var out = JSON.parse(JSON.stringify(raw));
       out.version = 3;
-      /* 缺失（从没写过）才铺示例；已是空数组 = 用户自己删空/清过示例，不能偷偷长回来。 */
-      var seededHere = !Array.isArray(out.prompts);
-      out.prompts = seededHere ? freshSamplePrompts(Date.now()) : out.prompts;
+      if (!Array.isArray(out.prompts)) out.prompts = [];
       if (!out.meta || typeof out.meta !== 'object') out.meta = {};
-      if (seededHere && !out.meta.sampleClearedAt) out.meta.promptsSeededAt = Date.now();
       /* migratedFrom 记的是"最初从哪个版本升上来"，中间步骤不许覆盖它。 */
       if (out.meta.migratedFrom === undefined) out.meta.migratedFrom = 2;
       out.meta.migratedAt = Date.now();
@@ -12841,6 +12799,43 @@ html[data-skin="modern"] .tour__btn:focus-visible {
       out.nodes = notes;
       if (!out.meta || typeof out.meta !== 'object') out.meta = {};
       if (out.meta.migratedFrom === undefined) out.meta.migratedFrom = 4;
+      out.meta.migratedAt = Date.now();
+      out.meta.updatedAt = Date.now();
+      return out;
+    },
+    5: function v5ToV6(raw) {
+      /* v6：内置提示词改由代码提供（不落盘），旧示例提示词退役。
+         - 删除旧示例条目（sample: true）：它们是 v3–v5 自动铺的示例，原本就随「清理示例内容」整体删除。
+         - 删除与内置提示词同标题且同正文的用户条目：避免升级后出现两份（作者本机与手动复制过的人）。
+         - 其余用户提示词逐值保留；只清掉为旧示例服务的两个 meta 时间戳。 */
+      var out = JSON.parse(JSON.stringify(raw));
+      out.version = 6;
+      var prompts = Array.isArray(out.prompts) ? out.prompts : [];
+      var builtins = Array.isArray(P.BUILTIN_PROMPTS) ? P.BUILTIN_PROMPTS : [];
+      var builtinKeys = {};
+      for (var b = 0; b < builtins.length; b += 1) {
+        var bp = builtins[b] || {};
+        if (typeof bp.title !== 'string' || typeof bp.body !== 'string') continue;
+        builtinKeys[bp.title + '\u0000' + bp.body] = true;
+      }
+      var dedupeKeys = Array.isArray(P.BUILTIN_PROMPT_KEYS) ? P.BUILTIN_PROMPT_KEYS : [];
+      for (var k = 0; k < dedupeKeys.length; k += 1) {
+        if (typeof dedupeKeys[k] === 'string') builtinKeys[dedupeKeys[k]] = true;
+      }
+      var kept = [];
+      for (var i = 0; i < prompts.length; i += 1) {
+        var prompt = prompts[i];
+        if (!prompt || typeof prompt !== 'object') { kept.push(prompt); continue; }
+        if (prompt.sample) continue;
+        if (typeof prompt.title === 'string' && typeof prompt.body === 'string'
+            && builtinKeys[prompt.title + '\u0000' + prompt.body]) continue;
+        kept.push(prompt);
+      }
+      out.prompts = kept;
+      if (!out.meta || typeof out.meta !== 'object') out.meta = {};
+      delete out.meta.promptsSeededAt;
+      delete out.meta.sampleClearedAt;
+      if (out.meta.migratedFrom === undefined) out.meta.migratedFrom = 5;
       out.meta.migratedAt = Date.now();
       out.meta.updatedAt = Date.now();
       return out;
@@ -14209,8 +14204,7 @@ html[data-skin="modern"] .tour__btn:focus-visible {
     return {
       nodes: state.nodes.filter(function (n) { return n.sample; }).length,
       stickies: state.stickies.filter(function (n) { return n.sample; }).length,
-      tasks: state.tasks.filter(function (n) { return n.sample; }).length,
-      prompts: state.prompts.filter(function (n) { return n.sample; }).length
+      tasks: state.tasks.filter(function (n) { return n.sample; }).length
     };
   }
 
@@ -14232,14 +14226,10 @@ html[data-skin="modern"] .tour__btn:focus-visible {
     state.stickies = state.stickies.filter(function (n) { return !n.sample; });
     var removedTasks = state.tasks.filter(function (n) { return n.sample; }).map(function (n) { return n.id; });
     state.tasks = state.tasks.filter(function (n) { return !n.sample; });
-    var removedPrompts = state.prompts.filter(function (n) { return n.sample; }).map(function (n) { return n.id; });
-    state.prompts = state.prompts.filter(function (n) { return !n.sample; });
-    state.meta.sampleClearedAt = Date.now();
-    var result = { nodes: removedNodes, stickies: removedStickies, tasks: removedTasks, prompts: removedPrompts };
+    var result = { nodes: removedNodes, stickies: removedStickies, tasks: removedTasks };
     if (removedNodes.length) emit('nodes', { action: 'samples-cleared', ids: removedNodes });
     if (removedStickies.length) emit('stickies', { action: 'samples-cleared', ids: removedStickies });
     if (removedTasks.length) emit('tasks', { action: 'samples-cleared', ids: removedTasks });
-    if (removedPrompts.length) emit('prompts', { action: 'samples-cleared', ids: removedPrompts });
     state.meta.updatedAt = Date.now();
     touch();
     return result;
@@ -14476,18 +14466,72 @@ html[data-skin="modern"] .tour__btn:focus-visible {
     return Number(b.updatedAt) - Number(a.updatedAt);
   }
 
+  function builtinPromptList() {
+    return Array.isArray(P.BUILTIN_PROMPTS) ? P.BUILTIN_PROMPTS : [];
+  }
+
+  function builtinPromptOf(id) {
+    var list = builtinPromptList();
+    for (var i = 0; i < list.length; i += 1) {
+      var item = list[i];
+      if (!item || item.id !== id) continue;
+      return {
+        id: item.id,
+        title: item.title,
+        body: item.body,
+        pinned: false,
+        builtin: true,
+        createdAt: 0,
+        updatedAt: 0
+      };
+    }
+    return null;
+  }
+
+  function isBuiltinPromptId(id) {
+    var list = builtinPromptList();
+    for (var i = 0; i < list.length; i += 1) {
+      if (list[i] && list[i].id === id) return true;
+    }
+    return false;
+  }
+
+  /* 提示词库视图 = 用户置顶（按更新时间倒序）→ 内置（固定顺序）→ 其他用户提示词。
+     内置不写进 state.prompts，因此清理示例、导出、快照里都不会混进它们。 */
   function listPrompts(query) {
     var q = String(query === undefined || query === null ? '' : query).trim().toLowerCase();
-    var items = state.prompts.slice().sort(promptSort);
-    if (!q) return items.map(function (p) { return U.clone(p); });
+    var user = state.prompts.filter(function (p) { return p && !isBuiltinPromptId(p.id); })
+      .sort(promptSort)
+      .map(function (p) {
+        var copy = U.clone(p);
+        copy.builtin = false;
+        return copy;
+      });
+    var pinnedUser = [];
+    var plainUser = [];
+    user.forEach(function (p) { (p.pinned ? pinnedUser : plainUser).push(p); });
+    var builtins = builtinPromptList().map(function (item) {
+      return {
+        id: item.id,
+        title: item.title,
+        body: item.body,
+        pinned: false,
+        builtin: true,
+        createdAt: 0,
+        updatedAt: 0
+      };
+    });
+    var items = pinnedUser.concat(builtins, plainUser);
+    if (!q) return items;
     return items.filter(function (p) {
       return (String(p.title || '') + '\n' + String(p.body || '')).toLowerCase().indexOf(q) !== -1;
-    }).map(function (p) { return U.clone(p); });
+    });
   }
 
   function getPrompt(id) {
     var prompt = state.prompts.find(function (p) { return p.id === id; });
-    return prompt ? U.clone(prompt) : null;
+    if (prompt) return U.clone(prompt);
+    return builtinPromptOf(id);
   }
 
   function createPrompt(data) {
@@ -14500,7 +14544,6 @@ html[data-skin="modern"] .tour__btn:focus-visible {
       title: cleanPromptTitle(info.title, promptTitleFromBody(body)),
       body: body,
       pinned: !!info.pinned,
-      sample: false,
       createdAt: now,
       updatedAt: now
     };
@@ -14509,7 +14552,9 @@ html[data-skin="modern"] .tour__btn:focus-visible {
     return U.clone(prompt);
   }
 
+  /* 内置提示词只读：编辑、置顶、删除都返回 null 且不落盘。 */
   function updatePrompt(id, patch) {
+    if (isBuiltinPromptId(id)) return null;
     var prompt = state.prompts.find(function (p) { return p.id === id; });
     if (!prompt) return null;
     var changes = patch || {};
@@ -14528,6 +14573,7 @@ html[data-skin="modern"] .tour__btn:focus-visible {
   }
 
   function deletePrompt(id) {
+    if (isBuiltinPromptId(id)) return null;
     var prompt = state.prompts.find(function (p) { return p.id === id; });
     if (!prompt) return null;
     state.prompts = state.prompts.filter(function (p) { return p.id !== id; });
@@ -14535,24 +14581,9 @@ html[data-skin="modern"] .tour__btn:focus-visible {
     return U.clone(prompt);
   }
 
-  /* 把原生示例放回来（空态里的「放入示例」）。已存在同 id 的不重复加。 */
-  function insertSamplePrompts() {
-    var existing = {};
-    state.prompts.forEach(function (p) { existing[p.id] = true; });
-    var added = 0;
-    P.freshSamplePrompts(Date.now()).forEach(function (item) {
-      if (existing[item.id]) return;
-      if (state.prompts.length >= P.PROMPT_LIMIT) return;
-      state.prompts.push(item);
-      added += 1;
-    });
-    if (added) commit('prompts', { action: 'samples-inserted', count: added });
-    return added;
-  }
-
-  /* 复制一条：标题加「副本」，正文照抄，方便在别人的基础上改。 */
+  /* 复制一条：内置与用户提示词都可以复制；副本是普通用户提示词，标题加「副本」。 */
   function duplicatePrompt(id) {
-    var source = state.prompts.find(function (p) { return p.id === id; });
+    var source = state.prompts.find(function (p) { return p.id === id; }) || builtinPromptOf(id);
     if (!source || state.prompts.length >= P.PROMPT_LIMIT) return null;
     var now = Date.now();
     var copy = {
@@ -14560,7 +14591,6 @@ html[data-skin="modern"] .tour__btn:focus-visible {
       title: source.title ? cleanPromptTitle(source.title + ' 副本', '') : '',
       body: source.body,
       pinned: false,
-      sample: false,
       createdAt: now,
       updatedAt: now
     };
@@ -14926,8 +14956,6 @@ html[data-skin="modern"] .tour__btn:focus-visible {
       next.meta.updatedAt = Number(incoming.meta.updatedAt) || Date.now();
       next.meta.seededAt = Number(incoming.meta.seededAt) || 0;
       next.meta.welcomeDocId = typeof incoming.meta.welcomeDocId === 'string' ? incoming.meta.welcomeDocId : '';
-      if (incoming.meta.sampleClearedAt) next.meta.sampleClearedAt = Number(incoming.meta.sampleClearedAt) || 0;
-      next.meta.promptsSeededAt = Number(incoming.meta.promptsSeededAt) || 0;
       /* 提示版本非法/超长/为空一律回空串：按「从没提示过」处理，绝不让启动失败。 */
       next.meta.skinPromptVersion = normalizePromptVersion(incoming.meta.skinPromptVersion);
     }
@@ -14935,15 +14963,6 @@ html[data-skin="modern"] .tour__btn:focus-visible {
     next.stickies = Array.isArray(incoming.stickies) ? incoming.stickies : [];
     next.tasks = Array.isArray(incoming.tasks) ? incoming.tasks : [];
     next.prompts = Array.isArray(incoming.prompts) ? incoming.prompts : [];
-    /* 原生示例只铺一次：从没铺过、也没清过示例的工作区（包括"库里已经有自己写的提示词"的老用户），
-       在这里补上三条并记下时间戳；此后无论手动删光还是清示例，都不会再长回来。 */
-    if (!next.meta.promptsSeededAt && !next.meta.sampleClearedAt) {
-      var seeded = P.freshSamplePrompts(next.meta.createdAt || Date.now());
-      var known = {};
-      next.prompts.forEach(function (p) { if (p && p.id) known[p.id] = true; });
-      seeded.forEach(function (p) { if (!known[p.id]) next.prompts.push(p); });
-      next.meta.promptsSeededAt = Date.now();
-    }
     state = next;
   }
 
@@ -15346,8 +15365,8 @@ html[data-skin="modern"] .tour__btn:focus-visible {
     seedTask(earlier, '整理十月票据', { done: true, age: 4000 });
     seedTask(nextWeek, '写一份周计划', { priority: 'none', age: 3000 });
 
-    /* 示例提示词与迁移共用同一份定义（P.SAMPLE_PROMPTS），这里不再另存一份文案。 */
-    var prompts = P.freshSamplePrompts(now);
+    /* 内置提示词由代码提供、不落盘；种子工作区不带任何用户提示词或示例提示词。 */
+    var prompts = [];
 
     return {
       format: 'paper-os/workspace',
@@ -15370,7 +15389,6 @@ html[data-skin="modern"] .tour__btn:focus-visible {
         updatedAt: now,
         seededAt: now,
         welcomeDocId: welcome.id,
-        promptsSeededAt: now,
         skinPromptVersion: ''
       },
       nodes: nodes,
@@ -15420,7 +15438,6 @@ html[data-skin="modern"] .tour__btn:focus-visible {
     updatePrompt: updatePrompt,
     deletePrompt: deletePrompt,
     duplicatePrompt: duplicatePrompt,
-    insertSamplePrompts: insertSamplePrompts,
     projectTasks: projectTasks,
     monthTaskCount: monthTaskCount,
     setTaskDone: setTaskDone,
@@ -15594,21 +15611,25 @@ html[data-skin="modern"] .tour__btn:focus-visible {
   /* 提示词库：与便签/待办同一套"严格白名单 + 上限"纪律。
      未知字段直接丢掉（不合并），这样从未来版本降级读旧文件时不会把脏字段写回。
      标题清洗与长度上限是 model 层的事实源（P.cleanPromptTitle / P.PROMPT_BODY_MAX），
-     storage 只借用，不另存一份。 */
+     storage 只借用，不另存一份。内置提示词不落盘；这里只保留用户自己的提示词，
+     与内置 id 冲突的条目直接跳过（内置优先，避免双份）。 */
   function sanitizePrompts(raw, now) {
-    /* 旧 v3 文件在提示词库出现之前写过盘，根本没有 prompts 字段 —— 那是"从没铺过"，
-       与"用户清空了"（空数组）不是一回事，所以这里铺原生示例。 */
-    if (raw === undefined || raw === null) return P.freshSamplePrompts(now);
+    if (raw === undefined || raw === null) return [];
     if (!Array.isArray(raw)) return null;
     if (raw.length > P.PROMPT_LIMIT) return null;
     var out = [];
     var seen = {};
+    var builtinIds = {};
+    (P.BUILTIN_PROMPTS || []).forEach(function (item) {
+      if (item && typeof item.id === 'string') builtinIds[item.id] = true;
+    });
     for (var i = 0; i < raw.length; i += 1) {
       var item = raw[i];
       if (!item || typeof item !== 'object') return null;
       if (!validId(item.id)) return null;
       if (seen[item.id]) return null;
       seen[item.id] = true;
+      if (builtinIds[item.id]) continue;
       if (item.body !== undefined && item.body !== null && typeof item.body !== 'string') return null;
       var body = typeof item.body === 'string' ? item.body : '';
       if (body.length > P.PROMPT_BODY_MAX) return null;
@@ -15620,7 +15641,6 @@ html[data-skin="modern"] .tour__btn:focus-visible {
         title: cleanTitle,
         body: body,
         pinned: !!item.pinned,
-        sample: !!item.sample,
         createdAt: numberOr(item.createdAt, now),
         updatedAt: numberOr(item.updatedAt, now)
       });
@@ -15847,8 +15867,6 @@ html[data-skin="modern"] .tour__btn:focus-visible {
       if (typeof raw.meta.welcomeDocId === 'string' && nodeMap[raw.meta.welcomeDocId] && nodeMap[raw.meta.welcomeDocId].kind === 'note') {
         meta.welcomeDocId = raw.meta.welcomeDocId;
       }
-      if (raw.meta.sampleClearedAt) meta.sampleClearedAt = numberOr(raw.meta.sampleClearedAt, 0);
-      if (raw.meta.promptsSeededAt) meta.promptsSeededAt = numberOr(raw.meta.promptsSeededAt, 0);
       /* 提示版本：非空时必须是合法版本且 ≤64 字符，否则丢掉（按从没提示过处理）。 */
       if (raw.meta.skinPromptVersion) meta.skinPromptVersion = P.skinModel.normalizePromptVersion(raw.meta.skinPromptVersion);
     }
@@ -20424,10 +20442,10 @@ html[data-skin="modern"] .tour__btn:focus-visible {
           name.className = 'prompt-item__name';
           name.textContent = item.title || '未命名提示词';
           top.appendChild(name);
-          if (item.sample) {
+          if (item.builtin) {
             var badge = document.createElement('span');
-            badge.className = 'prompts-sample-badge';
-            badge.textContent = '示例';
+            badge.className = 'prompts-builtin-badge';
+            badge.textContent = '内置';
             top.appendChild(badge);
           }
           if (item.pinned) {
@@ -20453,7 +20471,7 @@ html[data-skin="modern"] .tour__btn:focus-visible {
           dash.className = 'prompt-item__dash';
           foot.appendChild(dash);
           var when = document.createElement('span');
-          when.textContent = stamp(item.updatedAt);
+          when.textContent = item.builtin ? '只读' : stamp(item.updatedAt);
           foot.appendChild(when);
           col.appendChild(foot);
           row.appendChild(col);
@@ -20468,6 +20486,7 @@ html[data-skin="modern"] .tour__btn:focus-visible {
       function renderEditor() {
         if (!refs.editor) return;
         var item = promptById(currentId);
+        var readonly = !!(item && item.builtin);
         refs.editor.innerHTML = '';
         if (!item) {
           refs.editor.hidden = true;
@@ -20480,6 +20499,10 @@ html[data-skin="modern"] .tour__btn:focus-visible {
         if (refs.emptyBox) refs.emptyBox.hidden = true;
         if (refs.actions) refs.actions.hidden = false;
         if (refs.bar) refs.bar.hidden = false;
+        if (refs.saveState) {
+          refs.saveState.textContent = readonly ? '内置 · 只读 · 可复制一条后修改' : '自动保存';
+          refs.saveState.setAttribute('data-state', readonly ? 'readonly' : 'idle');
+        }
 
         var body = document.createElement('div');
         body.className = 'prompts-main__body';
@@ -20497,13 +20520,16 @@ html[data-skin="modern"] .tour__btn:focus-visible {
         titleInput.value = item.title || '';
         titleInput.placeholder = '未命名提示词';
         titleInput.maxLength = 120;
+        titleInput.readOnly = readonly;
         titleInput.setAttribute('data-testid', 'prompt-title');
-        titleInput.addEventListener('input', function () {
-          clearTimeout(titleTimer);
-          titleTimer = setTimeout(function () {
-            P.data.updatePrompt(currentId, { title: titleInput.value });
-          }, 240);
-        });
+        if (!readonly) {
+          titleInput.addEventListener('input', function () {
+            clearTimeout(titleTimer);
+            titleTimer = setTimeout(function () {
+              P.data.updatePrompt(currentId, { title: titleInput.value });
+            }, 240);
+          });
+        }
         titleField.appendChild(titleInput);
         body.appendChild(titleField);
 
@@ -20521,11 +20547,14 @@ html[data-skin="modern"] .tour__btn:focus-visible {
         textarea.className = 'prompts-body-input';
         textarea.value = item.body;
         textarea.placeholder = '把要反复使用的那段话写在这里。可以多行。';
+        textarea.readOnly = readonly;
         textarea.setAttribute('data-testid', 'prompt-body');
-        textarea.addEventListener('input', function () {
-          counter.textContent = F('{n} / 20000 字', charCount(textarea.value));
-          P.data.updatePrompt(currentId, { body: textarea.value });
-        });
+        if (!readonly) {
+          textarea.addEventListener('input', function () {
+            counter.textContent = F('{n} / 20000 字', charCount(textarea.value));
+            P.data.updatePrompt(currentId, { body: textarea.value });
+          });
+        }
         bodyField.appendChild(textarea);
         body.appendChild(bodyField);
         refs.editor.appendChild(body);
@@ -20565,8 +20594,11 @@ html[data-skin="modern"] .tour__btn:focus-visible {
       function updatePinLabel(item) {
         if (!refs.pinBtn) return;
         var pinned = item ? !!item.pinned : false;
+        var builtin = !!(item && item.builtin);
+        refs.pinBtn.hidden = builtin;
         refs.pinBtn.textContent = pinned ? '取消置顶' : '置顶';
         refs.pinBtn.setAttribute('aria-pressed', pinned ? 'true' : 'false');
+        if (refs.deleteBtn) refs.deleteBtn.hidden = builtin;
       }
 
       function selectPrompt(id) {
@@ -20601,7 +20633,7 @@ html[data-skin="modern"] .tour__btn:focus-visible {
 
       function togglePin() {
         var item = promptById(currentId);
-        if (!item) return;
+        if (!item || item.builtin) return;
         P.data.updatePrompt(item.id, { pinned: !item.pinned });
         renderList();
         updatePinLabel(promptById(currentId));
@@ -20609,7 +20641,7 @@ html[data-skin="modern"] .tour__btn:focus-visible {
 
       function deleteCurrent() {
         var item = promptById(currentId);
-        if (!item) return;
+        if (!item || item.builtin) return;
         P.ui.confirm({
           kicker: 'PROMPTS · 删除',
           title: '删掉「' + item.title + '」？',
@@ -20688,7 +20720,6 @@ html[data-skin="modern"] .tour__btn:focus-visible {
           '<p class="prompts-empty__hint">存好之后，在任意对话的输入框点「提示词」，选一条就填进草稿。不写系统提示词，也不自动发送。</p>' +
           '<div class="prompts-empty__actions">' +
           '<button class="paper-btn paper-btn--ink" type="button" data-testid="prompt-empty-new">写第一条</button>' +
-          '<button class="paper-btn paper-btn--tiny paper-btn--ghost" type="button" data-testid="prompt-empty-samples">放入示例</button>' +
           '</div></div>' +
           '<div class="prompts-main__body" data-testid="prompt-editor" hidden></div>' +
           '<div class="prompts-main__foot"><span data-testid="prompt-save-state">自动保存</span>' +
@@ -20708,6 +20739,7 @@ html[data-skin="modern"] .tour__btn:focus-visible {
         refs.actions = root.querySelector('.prompts-main__actions');
         refs.bar = root.querySelector('.prompts-main__bar');
         refs.pinBtn = root.querySelector('[data-testid="prompt-pin"]');
+        refs.deleteBtn = root.querySelector('[data-testid="prompt-delete"]');
         refs.saveState = root.querySelector('[data-testid="prompt-save-state"]');
         ctx.setTitle('提示词');
         /* 提示词排版跟着「窗口自己多宽」走（不看视口）：700 / 520 两档与 CSS 的
@@ -20723,17 +20755,6 @@ html[data-skin="modern"] .tour__btn:focus-visible {
 
         root.querySelector('[data-testid="new-prompt"]').addEventListener('click', newPrompt);
         root.querySelector('[data-testid="prompt-empty-new"]').addEventListener('click', newPrompt);
-        var sampleBtn = root.querySelector('[data-testid="prompt-empty-samples"]');
-        if (sampleBtn) sampleBtn.addEventListener('click', function () {
-          var added = P.data.insertSamplePrompts();
-          if (!added) {
-            P.ui.toast('示例已经在库里了。', { kind: 'info' });
-            return;
-          }
-          renderList();
-          var next = P.data.listPrompts('')[0];
-          if (next) selectPrompt(next.id);
-        });
         root.querySelector('[data-testid="prompt-copy"]').addEventListener('click', copyBody);
         root.querySelector('[data-testid="prompt-duplicate"]').addEventListener('click', duplicateCurrent);
         root.querySelector('[data-testid="prompt-pin"]').addEventListener('click', togglePin);
@@ -20756,6 +20777,8 @@ html[data-skin="modern"] .tour__btn:focus-visible {
         });
         ctx.subscribeSave(function (status) {
           if (!refs.saveState) return;
+          var selected = currentId ? promptById(currentId) : null;
+          if (selected && selected.builtin) return;
           var label = '自动保存';
           if (status.phase === 'saving') label = '正在收好';
           else if (status.phase === 'pending') label = '待保存';

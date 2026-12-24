@@ -174,26 +174,29 @@ def check_scripts(en_page: str) -> tuple[list[str], list[str]]:
     return problems, []
 
 
-def build_en(source: str, table: dict, templates: dict) -> str:
+def build_en(source: str, table: dict, templates: dict, builtins_en: list[dict],
+             dedupe_keys: list[str]) -> str:
     page, _stats = build_page.build_en_page(
-        source, build_page.package_version(), table, templates)
+        source, build_page.package_version(), table, templates, builtins_en, dedupe_keys)
     return page
 
 
 def translate_with_recorder(source: str, table: dict,
-                            templates: dict) -> tuple[str, set[str]]:
+                            templates: dict, builtins_en: list[dict],
+                            dedupe_keys: list[str]) -> tuple[str, set[str]]:
     """Build the en page while recording which dictionary keys were looked up."""
     recorder = LookupRecorder(table)
     page, _stats = build_page.build_en_page(
-        source, build_page.package_version(), recorder, templates)
+        source, build_page.package_version(), recorder, templates, builtins_en, dedupe_keys)
     return page, recorder.used
 
 
-def plugin_files(plugin_dir: Path = PLUGIN) -> tuple[str, dict, dict] | None:
+def plugin_files(plugin_dir: Path = PLUGIN) -> tuple[str, dict, dict, list[dict], list[str]] | None:
     page_path = plugin_dir / "assets" / "paper-os.html"
     en_json = plugin_dir / "assets" / "i18n" / "en.json"
     en_templates = plugin_dir / "assets" / "i18n" / "en.templates.json"
-    missing = [path.name for path in (page_path, en_json, en_templates)
+    builtins_json = plugin_dir / "assets" / "builtin-prompts.json"
+    missing = [path.name for path in (page_path, en_json, en_templates, builtins_json)
                if not path.is_file()]
     if missing:
         print("FAIL | i18n inputs | missing %s" % ", ".join(missing))
@@ -201,7 +204,10 @@ def plugin_files(plugin_dir: Path = PLUGIN) -> tuple[str, dict, dict] | None:
     source = page_path.read_text(encoding="utf-8")
     table = json.loads(en_json.read_text(encoding="utf-8"))
     templates = json.loads(en_templates.read_text(encoding="utf-8"))
-    return source, table, templates
+    builtins_data = json.loads(builtins_json.read_text(encoding="utf-8"))
+    builtins_en = build_page.builtin_variant(builtins_data, "en")
+    dedupe_keys = build_page.builtin_dedupe_keys(builtins_data)
+    return source, table, templates, builtins_en, dedupe_keys
 
 
 def run(plugin_dir: Path = PLUGIN) -> int:
@@ -209,8 +215,8 @@ def run(plugin_dir: Path = PLUGIN) -> int:
     if inputs is None:
         print("i18n_check.py: FAIL（缺 i18n 输入）")
         return 1
-    source, table, templates = inputs
-    en_page, used = translate_with_recorder(source, table, templates)
+    source, table, templates, builtins_en, dedupe_keys = inputs
+    en_page, used = translate_with_recorder(source, table, templates, builtins_en, dedupe_keys)
 
     scan = scan_page(en_page)
     dictionary = check_dictionary(table, used)
@@ -251,6 +257,10 @@ GOOD_TEMPLATES = {
     "点<b>按钮</b>完成。": "Tap <b>Button</b> to finish.",
     "还有 {n} 件": {"one": "{n} item left", "other": "{n} items left"},
 }
+GOOD_BUILTINS = [
+    {"id": "prompt_builtin_test", "title": "Built-in test", "body": "English body"},
+]
+GOOD_DEDUPE = ["Built-in test\u0000English body"]
 FIXTURE = """<!doctype html>
 <html lang="zh-CN">
 <head>
@@ -266,6 +276,8 @@ FIXTURE = """<!doctype html>
   var label = '搜索';
   var tour = F('点<b>按钮</b>完成。', {});
   var left = F('还有 {n} 件', 3);
+  var builtin = /*__BUILTIN_PROMPTS__*/[];
+  var builtinKeys = /*__BUILTIN_PROMPT_KEYS__*/[];
   </script>
 </body>
 </html>
@@ -279,7 +291,7 @@ def self_test() -> int:
     def audit(table=None, templates=None) -> list[str]:
         table = dict(GOOD_DICT if table is None else table)
         templates = dict(GOOD_TEMPLATES if templates is None else templates)
-        en_page, used = translate_with_recorder(FIXTURE, table, templates)
+        en_page, used = translate_with_recorder(FIXTURE, table, templates, GOOD_BUILTINS, GOOD_DEDUPE)
         problems = []
         problems += scan_page(en_page)
         problems += check_dictionary(table, used)
@@ -291,7 +303,7 @@ def self_test() -> int:
         fails.append("正向：完整词典 + 完整模板应 PASS，实际 %s" % good)
 
     # F 首参保护：en 页的 F 键必须与原模板键逐字相同（含 <b> 中文）
-    en_page = build_en(FIXTURE, GOOD_DICT, GOOD_TEMPLATES)
+    en_page = build_en(FIXTURE, GOOD_DICT, GOOD_TEMPLATES, GOOD_BUILTINS, GOOD_DEDUPE)
     if build_page.f_template_keys(en_page) != build_page.f_template_keys(FIXTURE):
         fails.append("正向：F 首参被构建改写：%s" % sorted(build_page.f_template_keys(en_page)))
 
@@ -325,13 +337,19 @@ def self_test() -> int:
     if not any("no lookup consumes" in p and "这条文案已不存在" in p for p in problems):
         fails.append("反向 e：从未被查询的死键必须红并点名，实际 %s" % problems)
 
+    chinese_builtin = [{"id": "prompt_builtin_test", "title": "内置", "body": "中文正文"}]
+    bad_page = build_en(FIXTURE, GOOD_DICT, GOOD_TEMPLATES, chinese_builtin, GOOD_DEDUPE)
+    problems = scan_page(bad_page)
+    if not any("en page L" in p for p in problems):
+        fails.append("反向 f：内置提示词英文页夹中文必须红并点名，实际 %s" % problems)
+
     if fails:
         print("i18n_check.py --self-test: FAIL")
         for item in fails:
             print("  - " + item)
         return 1
-    print("i18n_check.py --self-test: PASS（正向 2 + 反向 5；夹具在内存里构建，"
-          "5 类变异（删键 / 塞中文 / 删模板 / 模板塞中文 / 死键）全部点名）")
+    print("i18n_check.py --self-test: PASS（正向 2 + 反向 6；夹具在内存里构建，"
+          "6 类变异（删键 / 塞中文 / 删模板 / 模板塞中文 / 死键 / 内置夹中文）全部点名）")
     return 0
 
 

@@ -6,7 +6,7 @@
 <p align="center">便签、纸页笔记、日历待办、画纸与常用提示词，放在 DSH 里同一张桌面上。</p>
 <p align="center"><a href="README.md">English</a></p>
 
-> 面板插件 v0.8.0
+> 面板插件 v0.9.0
 
 <p align="center">
   <a href="https://nodejs.org/"><img src="https://img.shields.io/badge/Node.js-%E2%89%A522-339933" alt="Node.js 22 或更高"></a>
@@ -69,10 +69,10 @@
 
 ### 提示词库与对话入口
 
-- **提示词库**：应用坞第 5 个应用，内置 5 条示例提示词。左列表搜索、置顶优先；右编辑器写标题与多行正文，自动保存。正文上限 20000 字、最多 300 条。新建 / 复制一条 / 置顶 / 删除，删除有确认。
+- **提示词库**：应用坞第 5 个应用，内置 21 条只读提示词，随插件版本一起发布、不写入你的工作区。左列表搜索；排序为「你的置顶 → 内置（固定顺序）→ 其他自己的提示词」。右编辑器里自己的提示词可直接改标题与多行正文并自动保存；内置条目只读，可「复制一条」成自己的副本再改，也不受「清理示例内容」影响。正文上限 20000 字、最多 300 条自己的提示词。新建 / 复制一条 / 置顶 / 删除，删除有确认。
 - **对话里随取随用**：每个对话输入框工具行左侧有一个「提示词」小按钮，点开上方弹出列表，`↑↓` 选择、`Enter` 填入、`Esc` 关闭。**只填进草稿**：草稿为空时整段填入，非空时插到光标处（单步可撤销）；输入框正在发送会提示稍后再试。不写系统提示词、不自动发送。
 
-<img width="1400" alt="提示词库：搜索、置顶行与右侧编辑器" src="assets/screenshot-modern-prompts.webp">
+<img width="1400" alt="提示词库：21 条只读内置提示词与右侧只读编辑器" src="assets/screenshot-modern-prompts.webp">
 
 ### 画纸
 
@@ -95,7 +95,7 @@
 
 ### 数据与升级
 
-- **升级不丢数据**：工作区带版本号与迁移阶梯（v1 → v5）。Host 在版本变化前把旧版本另存为 `workspace.v<旧版本>.backup.json`，并在每次写入前留一份 `workspace.prev.json`。存储里的工作区若过不了校验，会**只读打开**并另存原稿，绝不拿示例桌面覆盖。注意这两份备份只覆盖文字：纸页里的图片在它们旁边的资产目录里。
+- **升级不丢数据**：工作区带版本号与迁移阶梯（v1 → v6）。Host 在版本变化前把旧版本另存为 `workspace.v<旧版本>.backup.json`，并在每次写入前留一份 `workspace.prev.json`。v6 把提示词库改为「21 条只读内置 + 你自己的提示词」：旧示例提示词退役，与内置同标题同正文的副本在升级时去重，其余用户提示词逐值保留。存储里的工作区若过不了校验，会**只读打开**并另存原稿，绝不拿示例桌面覆盖。注意这两份备份只覆盖文字：纸页里的图片在它们旁边的资产目录里。
 - **切换不丢状态**：切到 DSH 其它界面再回来，窗口以及每个应用正在看的东西（选中的纸页、日历停在哪天、便签滚到哪、画纸开哪张、设置哪个分区）都会复原。
 
 ## 安装
@@ -110,7 +110,7 @@ DSH → Plugins → Add plugin，填：
 dsh-plugin-control-your-schedule
 ```
 
-也可以带版本：`dsh-plugin-control-your-schedule@0.8.0`。
+也可以带版本：`dsh-plugin-control-your-schedule@0.9.0`。
 
 ### 从 GitHub
 
@@ -164,7 +164,7 @@ https://github.com/HaoyanZhang123/dsh-plugin-control-your-schedule
 - 已在 Windows 11 + DSH 0.2.1-rc.2 实测：安装、侧栏、面板、刷新与切换后的数据保持、宿主落盘、导出/导入。
 - CI 在 **Windows / macOS / Ubuntu** 三个 runner 上执行构建、页面契约、DOM 嵌套、宿主路由与客户端语法检查。
 - **未在 macOS / Linux 真机 DSH 上实测**：数据路径使用 `DSH_HOME` 或 `~/.dsh`，没有平台专属二进制。发现问题请提 issue。
-- 中英两页由同一份源构建，示例内容按首次创建时的语言生成；你自己写的内容不会被翻译。
+- 中英两页由同一份源构建，示例内容按首次创建时的语言生成，内置提示词的标题与正文跟随界面语言；你自己写的内容不会被翻译。
 
 ## 项目结构
 
@@ -181,6 +181,7 @@ https://github.com/HaoyanZhang123/dsh-plugin-control-your-schedule
 | `smoke/sticky_list_test.mjs` | 待办清单的解析 / 序列化（往返、上限、恶意输入） |
 | `smoke/classic_visual_regression.mjs` | 经典皮肤与上一版发布的逐像素对照 |
 | `assets/i18n/` | 英文词典与带参模板（构建输入） |
+| `assets/builtin-prompts.json` | 21 条内置提示词的中英文唯一来源（构建输入） |
 | `assets/fonts/` | 内置手写体子集（霞鹜文楷，OFL）及其许可 |
 
 ## 开发
@@ -211,7 +212,7 @@ python smoke/run_all_checks.py --cdp
 
 ## 更新与发布
 
-- 当前版本：**0.8.0**
+- 当前版本：**0.9.0**
 - [CHANGELOG.md](CHANGELOG.md) · [Releases](https://github.com/HaoyanZhang123/dsh-plugin-control-your-schedule/releases) · [npm](https://www.npmjs.com/package/dsh-plugin-control-your-schedule)
 
 ## 许可证
