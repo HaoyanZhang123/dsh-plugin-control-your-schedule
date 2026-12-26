@@ -101,9 +101,14 @@ if (!result.ok) {
   if (snap.version === P.schemaVersion) ok('version is current', 'v' + snap.version);
   else bad('version is current', 'v' + snap.version);
 
-  // Nothing outside tasks/stickies/meta may change; v5 additionally wraps each
-  // note body in one text block, so compare with that single addition removed.
-  const stripBlocks = (nodes) => nodes.map((node) => {
+  // Strip only the expected defaults. Nonempty or malformed references and
+  // references accidentally added to folders or drawings must fail comparison.
+  const stripReferences = (items) => items.map((item) => {
+    const copy = { ...item };
+    if ((!copy.type || copy.kind === 'note') && Array.isArray(copy.references) && !copy.references.length) delete copy.references;
+    return copy;
+  });
+  const stripBlocks = (nodes) => stripReferences(nodes).map((node) => {
     const copy = Object.assign({}, node);
     delete copy.blocks;
     return copy;
@@ -191,8 +196,8 @@ if (!result.ok) {
       });
     if (s2BlocksOk) ok('v2 -> v5 wraps every note body verbatim');
     else bad('v2 -> v5 wraps every note body verbatim', 'a note did not keep its body');
-    same('v2 stickies preserved', s2.stickies, v2.stickies);
-    same('v2 tasks preserved', s2.tasks, v2.tasks);
+    same('v2 stickies', stripReferences(s2.stickies), v2.stickies);
+    same('v2 tasks', stripReferences(s2.tasks), v2.tasks);
     same('v2 desktop preserved', s2.desktop, v2.desktop);
     if (Array.isArray(s2.prompts) && s2.prompts.length === 0) ok('v2 -> v6 carries no stored example prompts');
     else bad('v2 -> v6 carries no stored example prompts', JSON.stringify(s2.prompts && s2.prompts.length));
@@ -231,8 +236,8 @@ if (!result.ok) {
     bad('v3 migrates', JSON.stringify(fromV3));
   } else {
     const s3 = fromV3.snapshot;
-    if (s3.version === 6 && P.schemaVersion === 6) ok('v3 migration reaches v6', 'v' + s3.version);
-    else bad('v3 migration reaches v6', 'v' + s3.version + ' / schema ' + P.schemaVersion);
+    if (s3.version === P.schemaVersion) ok('v3 migration reaches current schema', 'v' + s3.version);
+    else bad('v3 migration reaches current schema', 'v' + s3.version + ' / schema ' + P.schemaVersion);
 
     const pinnedNote = s3.nodes.filter((node) => node.id === 'doc_welcome')[0];
     const plainNote = s3.nodes.filter((node) => node.id === 'doc_nopin')[0];
@@ -243,18 +248,13 @@ if (!result.ok) {
 
     /* v5 会给每张纸页补一个 blocks 文字块；除此之外 nodes 的每个既有字段逐值不变。
        这里把「预期的唯一新增」剥掉再比，比"整段不等就红"更严格：多改一个字段也会红。 */
-    const stripBlocks = (nodes) => nodes.map((node) => {
-      const copy = Object.assign({}, node);
-      delete copy.blocks;
-      return copy;
-    });
     same('v3 nodes preserved (minus the v5 blocks wrapper)', stripBlocks(s3.nodes), stripBlocks(v3.nodes));
     const blockNote = s3.nodes.filter((node) => node.id === 'doc_welcome')[0];
     const blockText = blockNote && Array.isArray(blockNote.blocks) && blockNote.blocks.length === 1 ? blockNote.blocks[0] : null;
     if (blockText && blockText.type === 'text' && blockText.text === blockNote.content) ok('v5 wraps the note body in one text block that matches content verbatim');
     else bad('v5 wraps the note body in one text block that matches content verbatim', JSON.stringify(blockText && { type: blockText.type, same: blockText.text === (blockNote && blockNote.content) }));
-    same('v3 stickies preserved', s3.stickies, v3.stickies);
-    same('v3 tasks preserved', s3.tasks, v3.tasks);
+    same('v3 stickies', stripReferences(s3.stickies), v3.stickies);
+    same('v3 tasks', stripReferences(s3.tasks), v3.tasks);
     same('v3 prompts preserved', s3.prompts, v3.prompts);
     same('v3 prefs preserved', s3.prefs, v3.prefs);
     if (s3.meta.migratedFrom === 3) ok('v3 migration records migratedFrom=3');
@@ -278,11 +278,11 @@ if (!result.ok) {
   v5.meta = Object.assign({}, v5.meta, { promptsSeededAt: 1793600000000, sampleClearedAt: 1793600000000 });
   const fromV5 = P.migrateWorkspace(JSON.parse(JSON.stringify(v5)));
   if (!fromV5.ok) {
-    bad('v5 migrates to v6', JSON.stringify(fromV5));
+    bad('v5 migrates to current schema', JSON.stringify(fromV5));
   } else {
     const s5 = fromV5.snapshot;
-    if (s5.version === 6) ok('v5 migrates to v6', 'v' + s5.version);
-    else bad('v5 migrates to v6', 'v' + s5.version);
+    if (s5.version === P.schemaVersion) ok('v5 migrates to current schema', 'v' + s5.version);
+    else bad('v5 migrates to current schema', 'v' + s5.version);
     if (s5.prompts.length === 1 && s5.prompts[0].id === 'prompt_keep'
         && s5.prompts[0].title === '我的提示词' && s5.prompts[0].body === '只属于我的正文'
         && s5.prompts[0].pinned === true) ok('v5 -> v6 keeps unrelated user prompts verbatim');
@@ -293,6 +293,24 @@ if (!result.ok) {
     else bad('v5 -> v6 retires sample prompts (flag removed with them)', JSON.stringify(s5.prompts));
     if (!('promptsSeededAt' in s5.meta) && !('sampleClearedAt' in s5.meta)) ok('v5 -> v6 clears retired prompt-seeding meta');
     else bad('v5 -> v6 clears retired prompt-seeding meta', JSON.stringify(s5.meta));
+  }
+
+  const v6 = structuredClone(snap);
+  v6.version = 6;
+  delete v6.meta.migratedFrom;
+  v6.stickies[0].mode = 'list';
+  v6.stickies[0].text = '- [ ] @not-a-link\n- [x] user@example.com';
+  for (const item of [...v6.nodes, ...v6.stickies, ...v6.tasks]) delete item.references;
+  const original = structuredClone(v6);
+  const migrated = P.migrateWorkspace(v6);
+  if (!migrated.ok || migrated.snapshot.version !== 7 || migrated.snapshot.meta.migratedFrom !== 6) bad('v6 migrates to v7');
+  else {
+    const s7 = migrated.snapshot;
+    const items = [...s7.nodes.filter(n => n.kind === 'note'), ...s7.stickies, ...s7.tasks];
+    if (items.every(item => Array.isArray(item.references) && !item.references.length)) ok('v7 defaults to no links, including literal @ text');
+    else bad('v7 defaults to no links');
+    for (const field of ['nodes', 'stickies', 'tasks']) same('v6 ' + field, stripReferences(s7[field]), original[field]);
+    same('v6 source', v6, original);
   }
 
   // Idempotent: migrating an already-current snapshot changes nothing.

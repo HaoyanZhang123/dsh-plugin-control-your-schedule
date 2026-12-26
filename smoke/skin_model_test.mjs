@@ -857,7 +857,7 @@ const mutations = [
   {
     id: 'the page saves even when the workspace is read-only',
     kind: 'page',
-    mutate: (src) => src.split('if (isReadOnly()) return;').join(''),
+    mutate: (src) => src.replace('if (isReadOnly() || !P.storage.hasUnsavedChanges())', 'if (!P.storage.hasUnsavedChanges())'),
     expect: ['read-only seal: the page refuses to save and answers flush-now'],
   },
   {

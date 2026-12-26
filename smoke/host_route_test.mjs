@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, mkdir, writeFile, rename } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -26,7 +26,7 @@ assert.ok(route, 'host route was not registered');
 route = routes.find((r) => r.path === '/api/control-your-schedule/workspace');
 assert.ok(route, 'workspace route was not registered');
 assert.equal(route.path, '/api/control-your-schedule/workspace');
-assert.deepEqual([...route.methods].sort(), ['DELETE', 'GET', 'POST']);
+assert.deepEqual([...route.methods].sort(), ['DELETE', 'GET', 'PATCH', 'POST']);
 
 const endpoint = 'http://host/api/control-your-schedule/workspace';
 const snapshot = { format: 'paper-os/workspace', version: 1, meta: { updatedAt: 1 }, nodes: [], stickies: [], tasks: [] };
@@ -36,23 +36,40 @@ let body = await response.json();
 assert.equal(response.status, 200);
 assert.equal(body.ok, true);
 assert.equal(body.snapshot, null);
+assert.equal(body.revision, 0);
 
 response = await route.fetch(new Request(endpoint, {
-  method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ snapshot }),
+  method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ snapshot, baseRevision: 0 }),
 }));
 assert.equal(response.status, 200);
-assert.equal((await response.json()).ok, true);
+let saved = await response.json();
+assert.equal(saved.ok, true);
+assert.equal(saved.revision, 1);
 
 response = await route.fetch(new Request(endpoint, { method: 'GET' }));
 body = await response.json();
 assert.equal(body.ok, true);
 assert.equal(body.snapshot.format, 'paper-os/workspace');
 assert.equal(body.snapshot.nodes.length, 0);
+assert.equal(body.revision, 1);
 const stored = JSON.parse(await readFile(join(temp, 'control-your-schedule', 'workspace.json'), 'utf8'));
 assert.equal(stored.snapshot.format, 'paper-os/workspace');
 
+// Compare-and-swap rejects stale writers and PATCH changes only one task/day.
 response = await route.fetch(new Request(endpoint, {
-  method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ snapshot: { hello: 'world' } }),
+  method: 'POST', headers: { 'content-type': 'application/json' },
+  body: JSON.stringify({ snapshot: { ...snapshot, tasks: [{ id: 'daily-1', date: '2026-12-26', repeat: 'daily', doneOn: [] }] }, baseRevision: 0 }),
+}));
+assert.equal(response.status, 409, 'a stale writer must not overwrite the newer revision');
+
+response = await route.fetch(new Request(endpoint, {
+  method: 'PATCH', headers: { 'content-type': 'application/json' },
+  body: JSON.stringify({ taskId: 'missing', day: '2026-12-26', done: true, baseRevision: 1 }),
+}));
+assert.equal(response.status, 400, 'unknown task patch must be rejected');
+
+response = await route.fetch(new Request(endpoint, {
+  method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ snapshot: { hello: 'world' }, baseRevision: 1 }),
 }));
 assert.equal(response.status, 400);
 
@@ -61,13 +78,13 @@ assert.equal(response.status, 400);
 // workspace schema; it only has to notice the version moved and keep the old file.
 response = await route.fetch(new Request(endpoint, {
   method: 'POST', headers: { 'content-type': 'application/json' },
-  body: JSON.stringify({ snapshot: { format: 'paper-os/workspace', version: 1, meta: { updatedAt: 2 }, nodes: [], stickies: [], tasks: [{ id: 'a' }] } }),
+  body: JSON.stringify({ snapshot: { format: 'paper-os/workspace', version: 1, meta: { updatedAt: 2 }, nodes: [], stickies: [], tasks: [{ id: 'a', date: '2026-12-26', repeat: 'once', doneOn: [] }] }, baseRevision: 1 }),
 }));
 assert.equal(response.status, 200);
 
 response = await route.fetch(new Request(endpoint, {
   method: 'POST', headers: { 'content-type': 'application/json' },
-  body: JSON.stringify({ snapshot: { format: 'paper-os/workspace', version: 2, meta: { updatedAt: 3 }, nodes: [], stickies: [], tasks: [] } }),
+  body: JSON.stringify({ snapshot: { format: 'paper-os/workspace', version: 2, meta: { updatedAt: 3 }, nodes: [], stickies: [], tasks: [] }, baseRevision: 2 }),
 }));
 assert.equal(response.status, 200);
 
@@ -80,7 +97,7 @@ assert.equal(backup.snapshot.tasks.length, 1, 'backup must keep the pre-upgrade 
 // A second v2 write must not clobber the existing backup.
 response = await route.fetch(new Request(endpoint, {
   method: 'POST', headers: { 'content-type': 'application/json' },
-  body: JSON.stringify({ snapshot: { format: 'paper-os/workspace', version: 2, meta: { updatedAt: 4 }, nodes: [], stickies: [], tasks: [] } }),
+  body: JSON.stringify({ snapshot: { format: 'paper-os/workspace', version: 2, meta: { updatedAt: 4 }, nodes: [], stickies: [], tasks: [] }, baseRevision: 3 }),
 }));
 assert.equal(response.status, 200);
 const backupAgain = JSON.parse(await readFile(backupPath, 'utf8'));
@@ -159,10 +176,60 @@ assert.equal(existsSync(join(assetDir, assetId + '.json')), false);
 response = await assetRoute.fetch(new Request(assetEndpoint + '?id=' + assetId, { method: 'DELETE' }));
 assert.equal(response.status, 200, 'deleting a missing asset stays idempotent');
 
-response = await route.fetch(new Request(endpoint, { method: 'DELETE' }));
+const dir = join(temp, 'control-your-schedule');
+const write = (method, payload) => route.fetch(new Request(endpoint, {method, body: JSON.stringify(payload)}));
+const read = async () => (await route.fetch(new Request(endpoint))).json();
+const v7 = { ...snapshot, version: 7, tasks: [
+  {id: 'daily', date: '2026-11-01', doneOn: ['2026-11-02'], repeat: 'daily', references: [{id: 'ref'}]},
+  {id: 'once', date: '2026-11-03', doneOn: [], repeat: 'once'},
+] };
+const patch = { taskId: 'daily', day: '2026-11-03', done: true, baseRevision: 5 };
+assert.equal((await write('POST', { snapshot: v7 })).status, 400);
+assert.equal((await write('POST', { snapshot: v7, baseRevision: 4 })).status, 200);
+assert.equal(JSON.parse(await readFile(join(dir, 'workspace.prev.json'))).revision, 4);
+for (const bad of [{day:'2026-02-30'}, {day:'2026-10-01'}, {done:1}, {taskId:'once',day:'2026-11-04'}, {snapshot:v7}]) {
+  assert.equal((await write('PATCH', {...patch, ...bad})).status, 400);
+}
+const race = await Promise.all(Array.from({ length: 8 }, () => write('PATCH', patch)));
+assert.equal(race.filter(r => r.status === 409).length, 7);
+const winner = await race.find(r => r.ok).json();
+assert.deepEqual(await read(), winner);
+assert.deepEqual(winner.snapshot.tasks[0].doneOn, ['2026-11-02', patch.day]);
+assert.deepEqual(winner.snapshot.tasks[0].references, v7.tasks[0].references);
+assert.deepEqual(winner.snapshot.tasks[1], v7.tasks[1]);
+assert.deepEqual(JSON.parse(await readFile(join(dir, 'workspace.prev.json'))).snapshot, v7);
+assert.equal((await write('POST', { snapshot: v7, baseRevision: 5 })).status, 409);
+assert.equal((await write('DELETE', { baseRevision: 5 })).status, 409);
+const uncheck = await (await write('PATCH', {...patch, baseRevision: 6, done: false})).json();
+assert.deepEqual(uncheck.snapshot.tasks[0].doneOn, ['2026-11-02']);
+const sameBase = await Promise.all([
+  write('POST', {snapshot:v7, baseRevision:7}), write('PATCH', {...patch, baseRevision:7})
+]);
+assert.deepEqual(sameBase.map(r => r.status).sort(), [200, 409]);
+const before = await read();
+const prevPath = join(dir, 'workspace.prev.json');
+await rename(prevPath, prevPath + '.old');
+await mkdir(prevPath);
+assert.equal((await write('POST', {snapshot:v7, baseRevision:8})).status, 500, 'backup failure must block commit');
+assert.deepEqual(await read(), before);
+await rename(prevPath, prevPath + '.blocked');
+response = await write('DELETE', {baseRevision:8});
 assert.equal(response.status, 200);
 response = await route.fetch(new Request(endpoint, { method: 'GET' }));
-assert.equal((await response.json()).snapshot, null);
+const cleared = await response.json();
+assert.equal(cleared.snapshot, null);
+assert.equal(cleared.revision, 9);
+assert.equal((await write('POST', {snapshot:v7, baseRevision:0})).status, 409);
+const legacy = { savedAt: 1, snapshot: {...v7, version: 6} };
+await writeFile(join(dir, 'workspace.json'), JSON.stringify(legacy));
+assert.equal((await read()).revision, 0);
+assert.equal((await write('POST', {snapshot:v7, baseRevision:0})).status, 200);
+assert.deepEqual(JSON.parse(await readFile(join(dir, 'workspace.v6.backup.json'))), legacy);
+const future = { ...legacy, snapshot: {...v7, version: 99} };
+await writeFile(join(dir, 'workspace.json'), JSON.stringify(future));
+assert.equal((await write('PATCH', {...patch, baseRevision:0})).status, 422);
+assert.equal((await write('DELETE', {baseRevision:0})).status, 422);
+assert.equal((await read()).snapshot.version, 99);
 
 await rm(temp, { recursive: true, force: true });
 console.log('PASS | host route stores, reads, clears, backs up on schema change, serves the font and stores note images');

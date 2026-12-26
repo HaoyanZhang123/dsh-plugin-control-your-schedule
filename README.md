@@ -6,7 +6,7 @@
 <p align="center">Sticky notes, paper pages, calendar tasks, drawings and a reusable prompt library on one desk inside DSH.</p>
 <p align="center"><a href="README.zh.md">中文</a></p>
 
-> panel plugin v0.9.0
+> Panel plugin v1.0.0
 
 <p align="center">
   <a href="https://nodejs.org/"><img src="https://img.shields.io/badge/Node.js-%E2%89%A522-339933" alt="Node.js 22 or newer"></a>
@@ -14,6 +14,8 @@
   <a href="https://developer.mozilla.org/docs/Web/API/IndexedDB_API"><img src="https://img.shields.io/badge/IndexedDB-local%20cache-4f7cac" alt="IndexedDB local cache"></a>
   <a href="https://www.python.org/"><img src="https://img.shields.io/badge/Python-3.12-3776AB" alt="Python 3.12"></a>
 </p>
+
+[![](https://img.shields.io/badge/powered_by-dsh-4D6BFE?style=flat-square&logo=deepseek&logoColor=white)](https://github.com/deepseek-ai/deepseek-harness)
 
 <p align="center">
   <a href="https://github.com/HaoyanZhang123/dsh-plugin-control-your-schedule/actions/workflows/ci.yml"><img src="https://github.com/HaoyanZhang123/dsh-plugin-control-your-schedule/actions/workflows/ci.yml/badge.svg" alt="CI status"></a>
@@ -24,7 +26,7 @@
 
 ## Overview
 
-Paper Isle is a sidebar panel plugin for DeepSeek Harness. It puts a personal desk into the left panel: **sticky notes, paper pages, calendar tasks, drawings and a reusable prompt library** live in one place, windows move and resize freely, everything saves itself, and the data never leaves your machine.
+Paper Isle opens on sticky notes in DeepSeek Harness. Use the bottom dock to switch between sticky notes, paper pages, calendar tasks, drawings and prompts. Each view fills the same desk, with settings and save status in the dock.
 
 It stays quiet on purpose: no floating toasts, no empty status rows, a theme that follows DSH, and a dark mode rebuilt for paper. It is for people who want a local, offline, exportable workspace without leaving DSH.
 
@@ -32,9 +34,9 @@ It stays quiet on purpose: no floating toasts, no empty status rows, a theme tha
 
 ### Two skins, one product
 
-Since 0.6.0 there are two skins with identical features, only the look differs: **Paper Isle Classic** (`classic`, the default for existing workspaces — paper surface, handwriting, freely placed notes) and **Native Glow** (`modern` — no tape, stamp or paper grain; a very light blue-violet / teal ambience; DSH-native tokens; sticky notes become an ordered grid you can drag, or reorder with `Alt + ←/→`).
+Since 0.6.0 there are two skins with identical features, only the look differs: **Paper Isle Classic** (`classic`, the default for existing workspaces — paper surface, handwriting and freely placed notes) and **Native Glow** (`modern` — no tape, stamp or paper grain; a very light blue-violet / teal ambience; DSH-native tokens; sticky notes remain freely draggable and can overlap).
 
-Switch in Settings → Appearance → "Desk look". It applies instantly without a page reload; windows, unsaved edits, search terms, the selected calendar day and the current drawing page all survive. A fresh install asks once, each upgrade asks once more, and "Don't remind me again" stops it for good.
+Switch in Settings → Appearance → "Desk look" without reloading the page. A fresh install asks once, each upgrade asks once more, and "Don't remind me again" stops it for good.
 
 <img width="1400" alt="The skin chooser on a fresh install: each card carries a real preview of the desk" src="assets/screenshot-modern-skin-choice.webp">
 
@@ -42,10 +44,18 @@ Switch in Settings → Appearance → "Desk look". It applies instantly without 
 
 - Short thoughts, saved automatically; **the whole sheet can be dragged** (except the body text, scrollbar, colour swatches and delete button), and the one you touched last stays on top.
 - The body uses the bundled **LXGW WenKai** handwriting face; you can switch to a system face or a paper serif in Settings.
-- **The trash keeps notes for 7 days** instead of showing an undo toast — deleted notes land in the trash at the top of the sticky window and can be put back at any time. Empty notes are dropped immediately.
-- **Checklists** (0.8.0): the list icon in the note header turns a note into a to-do list and back. Each line gets a checkbox; ticking one strikes it through and shows `3/7` in the footer. `Enter` adds the next row, `Enter` on an empty row removes it, `Backspace` at the start of a row merges it upward, `Alt + ↑/↓` moves a row, and pasting a Markdown list splits it into rows. The note text stays the single source of truth — a checklist is stored as `- [ ] item` / `- [x] item`, so switching back to a plain note, exporting, and searching lose nothing. There is no schema bump for this: `mode` is only a rendering switch, and a workspace opened by an older build simply shows the Markdown text.
+- **The trash keeps notes for 7 days**. Empty notes are discarded immediately. Double-click an empty spot to add a note, or search by text and linked name.
+- **Checklists**: the list icon turns a note into a checklist and back. Each line gets a checkbox and the footer shows progress. Plain-note mode displays clean text, while switching back to the checklist restores the checked state. Legacy Markdown checklist data remains readable and export-compatible.
 
 <img width="1400" alt="Native Glow sticky grid: a drag in progress shows an insert line" src="assets/screenshot-modern-stickies-drag.webp">
+
+The v1.0.0 flat desk and bottom dock are shown in these user-provided Windows captures:
+
+<img width="1448" alt="Paper Isle v1.0.0 bottom dock with the active prompt view" src="assets/screenshots/v1-modern-dock.png">
+
+<img width="964" alt="Paper Isle v1.0.0 sticky notes placed directly on the desk" src="assets/screenshots/v1-modern-stickies.png">
+
+<img width="529" alt="Paper Isle v1.0.0 calendar task list with unfinished items first" src="assets/screenshots/v1-modern-calendar.png">
 
 ### Paper pages
 
@@ -78,14 +88,18 @@ Switch in Settings → Appearance → "Desk look". It applies instantly without 
 
 - Freehand drawing with undo/redo, eraser, brush colours and four tip sizes, clear page, delete whole page and export to PNG; the booklet flips left/right and remembers the current page.
 
-### Desk, windows and dock
+### Desk and dock
 
-- **Today card** on the right of a wide desk so windows never cover it; it steps aside on narrow panels.
-- **Dock**: the only entry point to the apps; click toggles a window; **icons can be dragged to reorder** (or `Alt + ←/→` when focused; the order is remembered and can be reset in Settings → Appearance). The house button gathers every window, and pressing it again restores them.
-- **Clicking empty desk** also gathers all windows into the dock (nothing is destroyed).
+- **Today card**: check off the first three pending calendar tasks directly from the wide sticky view. Sticky checklists and calendar tasks stay independent.
+- **Dock**: click to switch views. Clicking again keeps the current view open. Drag icons or press `Alt + ←/→` to reorder them. The transition follows the dock order and respects reduced motion.
 - **Commands and apps**: the first item in Settings, reachable with `Ctrl/Cmd + K`; search apps, pages or actions, `↑↓` to select, `Enter` to run.
-- **Windows**: Classic has no minimise / maximise / close triple; drag the title bar to move and the bottom-right corner to resize; close with `Esc`, `Ctrl/Cmd + Alt + W` or the command list. Native Glow adds explicit minimise and close buttons in the title bar, wired to the same window manager actions.
-- **First-run tour**: six steps, replayable from Settings → Tutorial.
+- **First-run tour**: nine hands-on steps demonstrate dock switching, double-click creation, checklists, `@` links, session navigation, returning to the source, manual task completion, backup and reduced motion. Exercises do not write real records.
+
+### DSH workspace and session links
+
+Type `@` or use the `@` button in a sticky, page or calendar task. Search for a session directly, or choose a workspace to browse its sessions or link just that workspace. Use `↑↓`, `Enter` and `Esc` to select, confirm or cancel. Unselected mentions stay plain text.
+
+A session link opens that conversation. Workspace links prefer the latest available conversation and ask before opening a workspace with none. In a linked conversation, use the Paper Isle header action to return to the source, check off a calendar task or undo the check. Daily tasks record only that day and never end automatically. Links store IDs and display names, not chat history. Exports include those identifiers; check before sharing. Remove and relink unavailable targets.
 
 ### Theme and appearance
 
@@ -95,8 +109,8 @@ Switch in Settings → Appearance → "Desk look". It applies instantly without 
 
 ### Data and upgrades
 
-- **Upgrades keep your data**: the workspace carries a version and a migration ladder (v1 → v6). The host writes `workspace.v<old>.backup.json` before a version change and keeps `workspace.prev.json` before every write. v6 turns the prompt library into 21 read-only built-ins plus your own prompts: the old sample prompts are retired, stored copies with the same title and body as a built-in are de-duplicated on upgrade, and every other user prompt is kept verbatim. A workspace that fails validation opens **read-only** with the original stashed — it is never overwritten with the sample desk. Note that those two backup files cover the text only: page pictures live in the asset folder beside them.
-- **Switching away and back** restores windows and what each app was looking at (selected page, calendar day, sticky scroll, drawing page, settings section).
+- **Back up before upgrading**: schema v7 adds references without turning existing `@` text into links. Older builds do not understand v7. Avoid switching between writers. Copy the whole `control-your-schedule` directory, including images: `workspace.prev.json` and versioned backups contain snapshots but not the image bytes.
+- **Conflicts**: the host checks revisions before writing. If the workspace changed elsewhere, export your edits before reopening it. Startup does not automatically delete unreferenced images.
 
 ## Installation
 
@@ -110,7 +124,7 @@ DSH → Plugins → Add plugin, then enter:
 dsh-plugin-control-your-schedule
 ```
 
-A version can be pinned too: `dsh-plugin-control-your-schedule@0.9.0`.
+A version can be pinned too: `dsh-plugin-control-your-schedule@1.0.0`.
 
 ### From GitHub
 
@@ -133,9 +147,9 @@ After installing, "便签 / Notes" appears in the left sidebar under Plugins. If
 | Goal | How |
 |---|---|
 | Open an app | Click a dock icon, or press `Ctrl/Cmd + K` and search |
-| Collapse / restore a window | Click the same dock icon again |
-| Gather every window | Click the house button, or click empty desk |
-| Close the focused window | `Esc` / `Ctrl/Cmd + Alt + W` / Settings → Commands |
+| Cycle in dock order | `Ctrl/Cmd + Alt + ←/→` |
+| Return to stickies | House button or `Ctrl/Cmd + Alt + H` |
+| Leave Settings | `Esc` or click the gear again |
 | Reorder the dock | Drag an icon, or focus it and press `Alt + ←/→` |
 | New page / sticky / drawing / calendar | `Ctrl/Cmd + Alt + N / B / D / C` |
 | Save now | `Ctrl/Cmd + S` |
@@ -160,8 +174,7 @@ State is kept per app, so switching back to DSH and returning puts you where you
 
 ## Compatibility
 
-- Built against DSH **0.2.1-rc.2**.
-- Tested on Windows 11 with DSH 0.2.1-rc.2: install, sidebar, panel, data retention across reload and view switches, host persistence, export/import.
+- Session links target the DSH **0.3.0-rc.5** API. Navigation in an installed development build has not yet been verified. Older releases may lack the required extension points.
 - CI builds and runs the page contract, DOM nesting, host route and client syntax checks on **Windows, macOS and Ubuntu** runners.
 - **Not yet exercised on a real macOS or Linux DSH**: the data path uses `DSH_HOME` or `~/.dsh` and there are no platform-specific binaries. Please open an issue if something breaks.
 - Chinese and English pages are built from one source; sample content is generated in the language of first creation, built-in prompt titles and bodies follow the interface language, and your own text is never translated.
@@ -180,7 +193,7 @@ State is kept per app, so switching back to DSH and returning puts you where you
 | `smoke/k3_stickies_test.mjs` | Sticky data and pointer-drag contracts |
 | `smoke/sticky_list_test.mjs` | Checklist parser / serialiser (round trip, caps, hostile input) |
 | `smoke/note_blocks_test.mjs` | Page block model (text + image blocks, whitelist, caps) |
-| `smoke/classic_visual_regression.mjs` | Pixel comparison of the classic skin against the previous release |
+| `smoke/classic_visual_regression.mjs` | Pixel comparison before and after navigating away and back in Classic |
 | `assets/i18n/en.json`, `en.templates.json` | English dictionary and parameterised templates (build inputs) |
 | `assets/fonts/` | Bundled handwriting subset (LXGW WenKai, OFL) with its licence |
 
@@ -202,8 +215,8 @@ python smoke/run_all_checks.py --cdp
 
 ### Design notes
 
-- The UI is not rewritten in React: the page is mounted in a same-origin iframe so dragging, auto-save and keyboard handling keep working unchanged.
-- Two writes: the page writes browser storage first for instant use, then posts the snapshot to the host route, which persists it to the DSH data directory; the newer snapshot wins on reload.
+- A same-origin iframe hosts the desk. The outer client handles DSH metadata, navigation, save acknowledgements and the session action.
+- The desk keeps a browser cache and recovery journal. The host serialises revision checks. The session action sends only the targeted calendar task ID, date, completion state and base revision.
 - A single load gate: host snapshot, IndexedDB, localStorage, recovery journal and imported files all go through `ingestWorkspace` (migration ladder + strict validation of the current version).
 - Persistent tasks are a template plus a read-time projection, not materialised daily rows — crossing midnight only redraws.
 - Themes are read-only: the plugin reads the host's `data-ds-dark-theme` and follows it live with a `MutationObserver`.
@@ -212,7 +225,7 @@ python smoke/run_all_checks.py --cdp
 
 ## Releases
 
-- Current version: **0.9.0**
+- Current version: **1.0.0**
 - [CHANGELOG.md](CHANGELOG.md) · [Releases](https://github.com/HaoyanZhang123/dsh-plugin-control-your-schedule/releases) · [npm](https://www.npmjs.com/package/dsh-plugin-control-your-schedule)
 
 ## License

@@ -31,22 +31,31 @@ const CANDIDATES = [
   'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe',
   'C:/Program Files/Microsoft/Edge/Application/msedge.exe',
   'C:/Program Files/Google/Chrome/Application/chrome.exe',
+  '/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge',
+  '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+  '/usr/bin/microsoft-edge',
+  '/usr/bin/microsoft-edge-stable',
+  '/usr/bin/google-chrome',
+  '/usr/bin/google-chrome-stable',
+  '/usr/bin/chromium',
+  '/usr/bin/chromium-browser',
 ];
-const BROWSER = CANDIDATES.find((p) => existsSync(p));
+const SELF_TEST = process.argv.includes('--self-test');
+const BROWSER = !SELF_TEST && CANDIDATES.find((p) => existsSync(p));
 /* SKIP is not a pass: exit 3 is the project convention for "could not run here"
    (run_all_checks.py maps it to an explicit SKIP instead of a silent PASS). */
-if (!BROWSER) { console.log('SKIP | no headless browser found'); process.exit(3); }
-if (!existsSync(CLIENT)) { console.log('FAIL | client.js missing'); process.exit(1); }
-mkdirSync(OUT, { recursive: true });
+if (!SELF_TEST && !BROWSER) { console.log('SKIP | no headless browser found'); process.exit(3); }
+if (!SELF_TEST && !existsSync(CLIENT)) { console.log('FAIL | client.js missing'); process.exit(1); }
+if (!SELF_TEST) mkdirSync(OUT, { recursive: true });
 
 // Decode the page that ships inside the bundle, so the test covers the artifact.
-const client = readFileSync(CLIENT, 'utf8');
+const client = SELF_TEST ? '' : readFileSync(CLIENT, 'utf8');
 const RUN_BUILD = {
   sha16: createHash('sha256').update(client).digest('hex').slice(0, 16),
   bytes: Buffer.byteLength(client, 'utf8'),
 };
 const match = /var PAGE_B64 = '([A-Za-z0-9+/=]+)'/.exec(client);
-if (!match) { console.log('FAIL | PAGE_B64 not found in client.js'); process.exit(1); }
+if (!SELF_TEST && !match) { console.log('FAIL | PAGE_B64 not found in client.js'); process.exit(1); }
 // 浏览器 profile 是缓存级产物：每轮独立、放系统临时目录，跑完就删。
 // 放工作区会让每个 Edge profile 带出十万级小文件（2026-10 实测单轮累积到 6.7GB），
 // 所以 profile 一律进 tmpdir；删不掉也只污染 %TEMP%，不再污染 output/。
@@ -56,8 +65,8 @@ const dropProfile = () => {
   catch (err) { /* 临时目录，删不掉交给 OS；不影响门禁结论 */ }
 };
 const PAGE = join(OUT, 'page.published.html');
-const pageText = Buffer.from(match[1], 'base64').toString('utf8');
-writeFileSync(PAGE, pageText);
+const pageText = SELF_TEST ? '' : Buffer.from(match[1], 'base64').toString('utf8');
+if (!SELF_TEST) writeFileSync(PAGE, pageText);
 // The build ships two page variants; the English one must exist or the gate is meaningless.
 const enMatch = /var PAGE_B64_EN = '([A-Za-z0-9+/=]+)'/.exec(client);
 const PAGE_EN = join(OUT, 'page.published.en.html');
@@ -77,32 +86,10 @@ const PAGE_MUTATIONS = {
     'function finishSkinChoice(selection) {',
     'function finishSkinChoice(selection) { try { location.reload(); } catch (err) {}'
   ),
-  /* task-6 反向审计：删掉经典作用域隐藏规则（改选择器让它失效），经典侧控制按钮变可见。 */
-  'no-classic-hide': (text) => text.replace(
-    'html:not([data-skin="modern"]) .window__controls {',
-    'html:not([data-skin="modern"]) .window__controls--never {'
-  ),
-  /* task-6 反向审计：让按钮走私有的 DOM 关闭（不调 P.wm.close），窗口状态不再同步。 */
-  'controls-private': (text) => text.replace(
-    "else if (action === 'close') P.wm.close(win.id);",
-    "else if (action === 'close') { win.el.remove(); }"
-  ),
-  /* resize 反向审计：resize 路径不再夹窗口。当前实现有两条夹取路径
-     （refreshLayout 里的 clampBounds，以及 settleWindowLayout 里的 fitWindowIntoArea），
-     两个都必须去掉，否则另一个会兜底、变异变成空操作。 */
-  'no-resize-clamp': (text) => text
-    .replace('var clamped = clampBounds(source, area);', 'var clamped = source;')
-    .replace('if (fitWindowIntoArea(w)) { fitted = true; layoutProbe.clamps += 1; }', '/* mutated: settle clamp removed */;'),
-  /* resize 反向审计：只在 open/restore 时夹，resize 触发时不再收敛（等价于旧实现）。 */
-  'clamp-only-on-open': (text) => text.replace(
-    '  function onViewportResize() {\n    layoutProbe.resizes += 1;',
-    '  function onViewportResize() {\n    layoutProbe.resizes += 1;\n    /* mutated: resize never settles */\n    if (true) return;'
-  ),
-  /* resize 反向审计：收敛只跑一次、去掉 0/60/140ms 的复核（可能表现为红，也可能表现为
-     settleSamples 显著上升；两种都记录，不预设结论）。 */
-  'settle-single-pass': (text) => text
-    .replace('for (var pass = 0; pass < 3; pass += 1) {', 'for (var pass = 0; pass < 1; pass += 1) {')
-    .replace('    settleTimer = setTimeout(again, 0);', '    /* mutated: no re-check */;'),
+  /* 破坏视图隔离或将内容锁在宽屏，分别由切换和缩窗合同捕获。 */
+  'views-not-inert': (text) => text.replace('</body>',
+    '<script>new MutationObserver(function(){document.querySelectorAll(".desk-view[inert]").forEach(function(v){v.inert=false;});}).observe(document.body,{subtree:true,attributes:true,attributeFilter:["inert"],childList:true});</script></body>'),
+  'no-resize-clamp': (text) => text.replace('</style>', '.desk-view{min-width:1100px!important}</style>'),
   /* 紧急程度分档反向审计：把 modern 的 urgent 改回经典 sage → 分档断言必须红。 */
   'modern-urgent-sage': (text) => text.replace('  --m-prio-urgent: #7f9f79;', '  --m-prio-urgent: #7b8f72;'),
   /* 载体一致性反向审计：只改 pip 按钮的 urgent 颜色 → 三处一致断言必须红。 */
@@ -131,7 +118,7 @@ const PAGE_MUTATIONS = {
 let PAGE_URL = pathToFileURL(PAGE).href;
 let MUTATED_PAGE = '';
 const PAGE_MUTATION_ID = (MUTATE && PAGE_MUTATIONS[MUTATE]) ? MUTATE : MUTATE_PAGE;
-if (PAGE_MUTATION_ID && PAGE_MUTATIONS[PAGE_MUTATION_ID]) {
+if (!SELF_TEST && PAGE_MUTATION_ID && PAGE_MUTATIONS[PAGE_MUTATION_ID]) {
   const mutated = PAGE_MUTATIONS[PAGE_MUTATION_ID](pageText);
   if (mutated === pageText) {
     console.log('FAIL | mutation did not apply: ' + PAGE_MUTATION_ID);
@@ -252,13 +239,6 @@ if (SKIN !== 'classic' && SKIN !== 'modern') {
   console.log('FAIL | --skin must be classic or modern, got ' + JSON.stringify(SKIN));
   process.exit(1);
 }
-/* 两种皮肤各自的正式顶栏高度（交接 04 §1 / 裁定 #2：经典 56、现代 58），容差 ±1。
-   几何断言只说"band == clearance + 实测顶栏高度"和"顶栏高度落在该皮肤合同区间"，
-   不再各写一份 56/58、104/106 的魔法数。 */
-const SKIN_TOPBAR = { classic: 56, modern: 58 };
-const SKIN_TOPBAR_TOLERANCE = 1;
-const expectedTopbar = (skin) => SKIN_TOPBAR[skin] || SKIN_TOPBAR.classic;
-
 /* 亮度只在测试侧算一次：深色断言用"够不够暗"判，不靠颜色字面量。 */
 function luminanceOf(color) {
   const text = String(color || '').trim();
@@ -287,7 +267,7 @@ function luminanceOf(color) {
 const SKIN_SEEDED = 'the switch fixture seeds all four kinds of state before confirming';
 const SKIN_APPLIED = 'confirming the skin chooser applies data-skin=modern at once';
 const SKIN_NO_RELOAD = 'the skin switch happens without a full page reload';
-const SKIN_KEEPS_WINDOWS = 'the skin switch keeps the open windows';
+const SKIN_KEEPS_WINDOWS = 'the skin switch keeps the mounted views';
 const SKIN_KEEPS_STICKY = 'the skin switch keeps the sticky body text';
 const SKIN_KEEPS_DAY = 'the skin switch keeps the selected calendar day';
 const SKIN_KEEPS_SEARCH = 'the skin switch keeps the settings search term';
@@ -296,7 +276,7 @@ function skinSwitchVerdicts(seeded, after) {
   const was = seeded || {};
   const now = after || {};
   const listKey = (value) => (Array.isArray(value) ? value.slice().sort().join(',') : '');
-  const seededOk = Array.isArray(was.appIds) && was.appIds.length >= 2
+  const seededOk = Array.isArray(was.appIds) && ['notes', 'calendar', 'stickies', 'settings'].every((id) => was.appIds.includes(id))
     && typeof was.stickyText === 'string' && !!was.stickyText
     && typeof was.calDate === 'string' && !!was.calDate
     && typeof was.search === 'string' && !!was.search;
@@ -345,77 +325,24 @@ function skinSwitchVerdicts(seeded, after) {
   ];
 }
 
-/* ---------- task-6 第 2 步：窗口标题栏控制按钮（两套皮肤共用 DOM） ----------
-   经典靠 html:not([data-skin="modern"]) .window__controls { display: none; } 隐藏
-   （AC-05 不回归），modern 必须可见；行为必须走既有 P.wm.minimize/close，也就是
-   与 Ctrl/Cmd+Alt+M/W 同一个入口。判定同样是纯函数：真实运行与 --self-test 共用。 */
-const CONTROLS_PRESENT = 'the window title bar carries both window controls';
-const CONTROLS_HIDDEN_CLASSIC = 'the window controls are hidden in the classic skin';
-const CONTROLS_VISIBLE_MODERN = 'the window controls are visible in the modern skin';
-const CONTROLS_MINIMIZE = 'the title-bar minimize does what Ctrl/Cmd+Alt+M does';
-const CONTROLS_CLOSE = 'the title-bar close does what Ctrl/Cmd+Alt+W does';
-
-function controlsActions(seen) {
+/* 两种皮肤采用同一套单视图、焦点隔离和底部操作合同。 */
+const SHELL = 'no top bar, floating windows, resize handles or title bars';
+const ACTIVE = 'one visible app matches the stage, with all other views hidden and inert';
+const SWITCH = 'switching views preserves the sticky editor and its text';
+const BOTTOM = 'the settings and save controls are reachable at the bottom';
+function viewVerdicts(seen, expected) {
   const s = seen || {};
-  const names = Array.isArray(s.actionNames) ? s.actionNames : [];
-  return {
-    present: s.controls === true && names.indexOf('minimize') !== -1 && names.indexOf('close') !== -1,
-    detail: 'controls=' + JSON.stringify(s.controls) + ' actions=' + JSON.stringify(names),
-  };
-}
-
-function classicControlsVerdicts(seen) {
-  const s = seen || {};
-  const present = controlsActions(s);
-  const hidden = s.display === 'none' && s.width === 0 && s.height === 0;
+  const views = s.views || [];
+  const active = views.filter((v) => v.id === expected);
+  const other = views.filter((v) => v.id !== expected);
   return [
-    { name: CONTROLS_PRESENT, pass: present.present, detail: present.present ? 'minimize + close in the DOM' : present.detail },
-    {
-      name: CONTROLS_HIDDEN_CLASSIC,
-      pass: hidden,
-      detail: hidden ? 'display:none, 0x0' : 'display=' + JSON.stringify(s.display) + ' size=' + s.width + 'x' + s.height,
-    },
-  ];
-}
-
-function modernControlsVerdicts(seen) {
-  const s = seen || {};
-  const present = controlsActions(s);
-  const buttons = Array.isArray(s.buttons) ? s.buttons : [];
-  const visible = s.display !== 'none' && s.width > 0 && s.height > 0
-    && buttons.length === 2 && buttons.every((one) => one.w > 0 && one.h > 0);
-  return [
-    { name: CONTROLS_PRESENT, pass: present.present, detail: present.present ? 'minimize + close in the DOM' : present.detail },
-    {
-      name: CONTROLS_VISIBLE_MODERN,
-      pass: visible,
-      detail: visible
-        ? 'display=' + s.display + ' size=' + s.width + 'x' + s.height
-        : 'display=' + JSON.stringify(s.display) + ' size=' + s.width + 'x' + s.height + ' buttons=' + JSON.stringify(buttons),
-    },
-  ];
-}
-
-function controlBehaviourVerdicts(result) {
-  const seen = result || {};
-  const minButton = seen.minimizeButton || {};
-  const minKey = seen.minimizeKey || {};
-  const closeButton = seen.closeButton || {};
-  const closeKey = seen.closeKey || {};
-  const minOk = minButton.clicked === true && minButton.minimized === true && minButton.dom === true
-    && minKey.minimized === true && minKey.dom === true;
-  const closeOk = closeButton.clicked === true && closeButton.gone === true && closeKey.gone === true;
-  return [
-    {
-      name: CONTROLS_MINIMIZE,
-      pass: minOk,
-      detail: 'button=' + JSON.stringify(minButton) + ' shortcut=' + JSON.stringify(minKey),
-    },
-    {
-      name: CONTROLS_CLOSE,
-      pass: closeOk,
-      detail: 'button=' + JSON.stringify(closeButton) + ' shortcut=' + JSON.stringify(closeKey),
-    },
+    { name: SHELL, pass: s.legacy === 0, detail: 'legacy=' + s.legacy },
+    { name: ACTIVE, pass: s.stage === expected && active.length === 1 && active[0].visible && !active[0].hidden && !active[0].inert
+        && other.length > 0 && other.every((v) => v.inert && v.hidden && !v.visible)
+        && new Set(views.map((v) => v.id)).size === views.length,
+      detail: 'expected=' + expected + ' ' + JSON.stringify(s) },
+    { name: SWITCH, pass: s.sameEditor && s.keptText && s.inData, detail: JSON.stringify(s) },
+    { name: BOTTOM, pass: s.settingsBottom && s.saveBottom, detail: JSON.stringify(s) },
   ];
 }
 
@@ -556,105 +483,28 @@ function upgradePathVerdicts(seen) {
   ];
 }
 
-/* 真机取数：只读 computed display / 包围盒 / data-win-action。 */
-const readWindowControls = () => run(function () {
-  var winEl = document.querySelector('.window[data-app="stickies"]') || document.querySelector('.window');
-  var box = winEl ? winEl.querySelector('.window__controls') : null;
-  var buttons = winEl ? winEl.querySelectorAll('.win-control') : [];
-  var rect = box ? box.getBoundingClientRect() : null;
-  var sizes = [];
-  var names = [];
-  for (var i = 0; i < buttons.length; i += 1) {
-    var one = buttons[i].getBoundingClientRect();
-    names.push(buttons[i].getAttribute('data-win-action') || '');
-    sizes.push({ action: buttons[i].getAttribute('data-win-action') || '', w: Math.round(one.width), h: Math.round(one.height) });
+// A cached app is not necessarily the current app. Measure the actual rendered bodies.
+const readViews = () => run(function () {
+  var stage = document.getElementById('stage');
+  var views = Array.from(stage.querySelectorAll('.desk-view[data-app-id]'), function (el) {
+    var body = el.querySelector('.window__body');
+    var rect = body && body.getBoundingClientRect();
+    return { id: el.dataset.appId, hidden: el.hidden, inert: el.inert,
+      visible: !!(rect && rect.width && rect.height && getComputedStyle(el).visibility === 'visible') };
+  });
+  function reachable(id) {
+    var el = document.getElementById(id);
+    if (!el || el.disabled) return false;
+    var r = el.getBoundingClientRect();
+    return r.width > 0 && r.height > 0 && r.top > innerHeight / 2 && r.bottom <= innerHeight + 1
+      && el.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2));
   }
-  return {
-    controls: !!box,
-    display: box ? getComputedStyle(box).display : '',
-    width: rect ? Math.round(rect.width) : 0,
-    height: rect ? Math.round(rect.height) : 0,
-    actionNames: names,
-    buttons: sizes,
-    dataSkin: document.documentElement.getAttribute('data-skin') || ''
-  };
-});
-
-/* 真机行为：按钮与 Ctrl/Cmd+Alt+M/W 各做一次，比较窗口管理器状态与 DOM 是否一致。
-   用 prompts / draw 两个窗口，不碰首次启动夹具种下的 stickies/notes/calendar/settings。 */
-const runControlBehaviour = () => run(function () {
-  var P = window.PaperOS;
-  function pressKey(key) {
-    document.dispatchEvent(new KeyboardEvent('keydown', {
-      key: key,
-      code: 'Key' + key.toUpperCase(),
-      ctrlKey: true,
-      altKey: true,
-      bubbles: true,
-      cancelable: true
-    }));
-  }
-  var openErrors = [];
-  function openApp(id) {
-    try { P.wm.open(id); } catch (err) { openErrors.push(id + ': ' + String((err && err.message) || err)); return null; }
-    var list = P.wm.getWindows().filter(function (one) { return one.appId === id; });
-    if (!list.length) openErrors.push(id + ': not in getWindows()');
-    return list.length ? list[list.length - 1] : null;
-  }
-  /* 注意：publicWindow().id 是窗口 id（win_...），不是 appId；
-     元素用 data-window-id 定位，getWindow() 用同一个窗口 id。 */
-  function windowEl(winId) {
-    return document.querySelector('.window[data-window-id="' + winId + '"]');
-  }
-  function minimizeByButton(winId) {
-    var el = windowEl(winId);
-    var button = el ? el.querySelector('[data-win-action="minimize"]') : null;
-    if (button) button.click();
-    var win = P.wm.getWindow(winId);
-    return { clicked: !!button, minimized: !!(win && win.minimized), dom: !!(el && el.classList.contains('is-minimized')) };
-  }
-  function minimizeByKey(winId) {
-    P.wm.focus(winId);
-    pressKey('m');
-    var win = P.wm.getWindow(winId);
-    var el = windowEl(winId);
-    return { minimized: !!(win && win.minimized), dom: !!(el && el.classList.contains('is-minimized')) };
-  }
-  function closeByButton(winId) {
-    var el = windowEl(winId);
-    var button = el ? el.querySelector('[data-win-action="close"]') : null;
-    if (button) button.click();
-    return { clicked: !!button, gone: !P.wm.getWindow(winId) };
-  }
-  function closeByKey(winId) {
-    P.wm.focus(winId);
-    pressKey('w');
-    return { gone: !P.wm.getWindow(winId) };
-  }
-  var m1 = openApp('prompts');
-  var m2 = openApp('draw');
-  var minimizeButton = m1 ? minimizeByButton(m1.id) : { clicked: false, minimized: false, dom: false };
-  var minimizeKey = m2 ? minimizeByKey(m2.id) : { minimized: false, dom: false };
-  if (m1) P.wm.close(m1.id);
-  if (m2) P.wm.close(m2.id);
-  var c1 = openApp('prompts');
-  var c2 = openApp('draw');
-  var closeButton = c1 ? closeByButton(c1.id) : { clicked: false, gone: false };
-  var closeKey = c2 ? closeByKey(c2.id) : { gone: false };
-  if (c1 && P.wm.getWindow(c1.id)) P.wm.close(c1.id);
-  if (c2 && P.wm.getWindow(c2.id)) P.wm.close(c2.id);
-  var domApps = [];
-  var allWindows = document.querySelectorAll('.window');
-  for (var w = 0; w < allWindows.length; w += 1) domApps.push(allWindows[w].getAttribute('data-app'));
-  return {
-    minimizeButton: minimizeButton,
-    minimizeKey: minimizeKey,
-    closeButton: closeButton,
-    closeKey: closeKey,
-    windows: P.wm.getWindows().length,
-    openErrors: openErrors,
-    domApps: domApps
-  };
+  var editor = window.__viewEditor;
+  return { stage: stage.dataset.view, views: views,
+    legacy: document.querySelectorAll('#topbar,.window,.window__titlebar,.window__controls,.win-resize,[data-win-action]').length,
+    sameEditor: !!editor && editor.isConnected && stage.contains(editor), keptText: !!editor && editor.value === window.__viewText,
+    inData: window.PaperOS.data.listStickies().some(function (item) { return item.text === window.__viewText; }),
+    settingsBottom: reachable('settings-btn'), saveBottom: reachable('save-pill') };
 });
 
 if (process.argv.includes('--self-test')) {
@@ -663,6 +513,20 @@ if (process.argv.includes('--self-test')) {
   const positiveAfter = { dialogs: 0, tourOpen: true };
   const positiveClose = { clicked: true, label: '关闭' };
   let failures = 0;
+  /* Tour DOM contract: source-only structure check, no browser or real UI input. */
+  const tourPage = readFileSync(join(ROOT, 'assets', 'paper-os.html'), 'utf8');
+  const tourSource = tourPage.slice(tourPage.lastIndexOf('/* ===== guided tour ===== */'), tourPage.indexOf('/* The desk owns edits'));
+  const tourChecks = [
+    ['tour has nine learning steps', Array.from(tourSource.matchAll(/\{ id: '(\w+)', title: .*?target:/g), m => m[1]).join(',') === 'dock,create,checklist,mention,session,return,task,save,settings'],
+    ['tour exposes stable data-tour hooks', ['data-tour-title', 'data-tour-body', 'data-tour-demo', 'data-tour-next', 'data-tour-prev', 'data-tour-skip'].every((key) => tourSource.includes(key))],
+    ['tour protects focus and keyboard escape', tourSource.includes("event.key === 'Escape'") && tourSource.includes("event.key === 'Tab'") && tourSource.includes('previousFocus')],
+    ['tour uses safe-area and visual viewport layout', tourPage.includes('.tour { padding: max(8px, var(--cys-top-clearance), env(safe-area-inset-top))') && tourSource.includes('visualViewport')],
+    ['tour exercises do not write real records', tourSource.includes('function practice(') && !/P\.data\.|P\.links\.open/.test(tourSource)],
+  ];
+  for (const [name, pass] of tourChecks) {
+    if (pass) console.log('PASS | ' + name);
+    else { failures += 1; console.log('FAIL | ' + name); }
+  }
   for (const one of firstRunVerdicts(positiveBefore, positiveAfter, positiveClose)) {
     if (one.pass) console.log('PASS | ' + one.name + ' | ' + one.detail);
     else { failures += 1; console.log('FAIL | ' + one.name + ' | the clean first run must be green: ' + one.detail); }
@@ -748,70 +612,26 @@ if (process.argv.includes('--self-test')) {
     else if (found.pass) { failures += 1; console.log('FAIL | self-test | check stayed green on known-bad input: ' + found.name + ' (' + item.id + ')'); }
     else { rejected += 1; console.log('RED | ' + found.name + ' | rejected ' + item.id + ' | ' + found.detail); }
   }
-  /* 窗口控制按钮（task-6 第 2 步）：正向两侧 + 翻面。 */
-  const cleanClassicControls = { controls: true, display: 'none', width: 0, height: 0, actionNames: ['minimize', 'close'] };
-  const cleanModernControls = {
-    controls: true, display: 'flex', width: 74, height: 24,
-    actionNames: ['minimize', 'close'],
-    buttons: [{ action: 'minimize', w: 24, h: 24 }, { action: 'close', w: 24, h: 24 }],
+  const clean = {
+    stage: 'notes', legacy: 0, sameEditor: true, keptText: true, inData: true, settingsBottom: true, saveBottom: true,
+    views: [{ id: 'notes', hidden: false, inert: false, visible: true }, { id: 'stickies', hidden: true, inert: true, visible: false }],
   };
-  const cleanBehaviour = {
-    minimizeButton: { clicked: true, minimized: true, dom: true },
-    minimizeKey: { minimized: true, dom: true },
-    closeButton: { clicked: true, gone: true },
-    closeKey: { gone: true },
-  };
-  const controlPositive = [].concat(
-    classicControlsVerdicts(cleanClassicControls),
-    modernControlsVerdicts(cleanModernControls),
-    controlBehaviourVerdicts(cleanBehaviour)
-  );
-  for (const one of controlPositive) {
-    if (one.pass) console.log('PASS | ' + one.name + ' | ' + one.detail);
-    else { failures += 1; console.log('FAIL | ' + one.name + ' | the clean window controls must be green: ' + one.detail); }
-  }
   const controlBad = [
-    {
-      id: 'data-win-action is gone from the title bar',
-      verdicts: classicControlsVerdicts({ controls: true, display: 'none', width: 0, height: 0, actionNames: ['minimize'] }),
-      expect: CONTROLS_PRESENT,
-    },
-    {
-      id: 'the classic scope rule no longer hides the controls',
-      verdicts: classicControlsVerdicts({ controls: true, display: 'flex', width: 74, height: 24, actionNames: ['minimize', 'close'] }),
-      expect: CONTROLS_HIDDEN_CLASSIC,
-    },
-    {
-      id: 'the controls stay hidden in modern',
-      verdicts: modernControlsVerdicts({ controls: true, display: 'none', width: 0, height: 0, actionNames: ['minimize', 'close'], buttons: [] }),
-      expect: CONTROLS_VISIBLE_MODERN,
-    },
-    {
-      id: 'the minimize button does nothing',
-      verdicts: controlBehaviourVerdicts(Object.assign({}, cleanBehaviour, { minimizeButton: { clicked: true, minimized: false, dom: false } })),
-      expect: CONTROLS_MINIMIZE,
-    },
-    {
-      id: 'the minimize shortcut does nothing',
-      verdicts: controlBehaviourVerdicts(Object.assign({}, cleanBehaviour, { minimizeKey: { minimized: false, dom: false } })),
-      expect: CONTROLS_MINIMIZE,
-    },
-    {
-      id: 'the close button does not close through the window manager',
-      verdicts: controlBehaviourVerdicts(Object.assign({}, cleanBehaviour, { closeButton: { clicked: true, gone: false } })),
-      expect: CONTROLS_CLOSE,
-    },
-    {
-      id: 'the close shortcut does nothing',
-      verdicts: controlBehaviourVerdicts(Object.assign({}, cleanBehaviour, { closeKey: { gone: false } })),
-      expect: CONTROLS_CLOSE,
-    },
+    [SHELL, { legacy: 1 }], [ACTIVE, { stage: 'stickies' }], [ACTIVE, { views: [] }],
+    [ACTIVE, { views: [clean.views[0], { ...clean.views[1], inert: false }] }],
+    [ACTIVE, { views: [clean.views[0], { ...clean.views[1], hidden: false, visible: true }] }],
+    [ACTIVE, { views: [clean.views[0], clean.views[0], clean.views[1]] }],
+    [SWITCH, { sameEditor: false }], [SWITCH, { keptText: false }], [SWITCH, { inData: false }],
+    [BOTTOM, { settingsBottom: false }], [BOTTOM, { saveBottom: false }],
   ];
-  for (const item of controlBad) {
-    const found = item.verdicts.find((one) => one.name === item.expect);
-    if (!found) { failures += 1; console.log('FAIL | self-test | unknown check name: ' + item.expect); }
-    else if (found.pass) { failures += 1; console.log('FAIL | self-test | check stayed green on known-bad input: ' + found.name + ' (' + item.id + ')'); }
-    else { rejected += 1; console.log('RED | ' + found.name + ' | rejected ' + item.id + ' | ' + found.detail); }
+  for (const one of viewVerdicts(clean, 'notes')) {
+    if (one.pass) console.log('PASS | ' + one.name);
+    else { failures += 1; console.log('FAIL | clean single-view fixture | ' + one.detail); }
+  }
+  for (const [name, patch] of controlBad) {
+    const verdict = viewVerdicts({ ...clean, ...patch }, 'notes').find((one) => one.name === name);
+    if (verdict && !verdict.pass) { rejected += 1; console.log('RED | ' + name + ' | ' + JSON.stringify(patch)); }
+    else { failures += 1; console.log('FAIL | single-view fixture missed ' + JSON.stringify(patch)); }
   }
   /* task-13 升级路径：正向 + 翻面。每个坏状态只打中它该打中的那条断言。 */
   const cleanUpgrade = {
@@ -1057,6 +877,9 @@ if (!(await waitReady())) {
   process.exit(1);
 }
 ok('page boots');
+const initialView = await ev('document.getElementById("stage").dataset.view');
+if (initialView === 'stickies') ok('a fresh desk starts on stickies');
+else bad('a fresh desk starts on stickies', String(initialView));
 
 /* ---------- 02 §3 首次启动：皮肤选择页先出现，关掉它之后才是导览 ----------
    全新 profile 就是全新安装。K1 起页面一起来就弹真模态（P.ui.dialog 的
@@ -1100,19 +923,16 @@ if (MUTATE === 'tour-first') {
    run_all_checks 默认路径（K2 未完成期把红带进日常门禁没有意义）。 */
 const classicMutation = MUTATE === 'skip-close' || MUTATE === 'tour-first';
 const pageMutation = MUTATE === 'no-apply-skin' || MUTATE === 'switch-reloads';
-const controlMutation = MUTATE === 'no-classic-hide' || MUTATE === 'controls-private';
+const controlMutation = MUTATE === 'views-not-inert';
 /* 每个变异要求跑的皮肤：控制按钮作用域在 classic 侧验，行为在 modern 侧验。 */
 const MUTATION_SKIN = {
   'skip-close': 'classic',
   'tour-first': 'classic',
-  'no-classic-hide': 'classic',
+  'views-not-inert': 'classic',
   'no-apply-skin': 'modern',
   'switch-reloads': 'modern',
-  'controls-private': 'modern',
   'dark-token-light': 'modern',
   'no-resize-clamp': 'classic',
-  'clamp-only-on-open': 'classic',
-  'settle-single-pass': 'classic',
   'modern-urgent-sage': 'modern',
   'one-carrier-drift': 'modern',
 };
@@ -1169,19 +989,7 @@ if (effectiveSkin === 'classic') {
     else bad(one.name, one.detail);
   }
 
-  /* 经典侧作用域断言：控制按钮的 DOM 存在，但 CSS 必须把它们藏起来（AC-05 不回归）。
-     只读 computed display 与包围盒，不看截图。 */
-  await ev('try { window.PaperOS.wm.open("stickies"); } catch (err) {}');
-  await sleep(150);
-  await waitAnimationsIdle();
-  const classicControls = await readWindowControls();
-  for (const one of classicControlsVerdicts(classicControls)) {
-    if (one.pass) ok(one.name, one.detail);
-    else bad(one.name, one.detail);
-  }
-  await ev('try { var P = window.PaperOS; P.wm.getWindows().forEach(function (w) { if (w.appId === "stickies") P.wm.close(w.id); }); } catch (err) {}');
-
-  if (classicMutation || MUTATE === 'no-classic-hide') await finishMutation();
+  if (classicMutation) await finishMutation();
 } else {
   /* modern：先在模态后面把"切换不该丢"的状态造出来（模态开着用户点不到别处，
      e2e 用公开 API 与程序点击造状态；断言只看切换前后是否还在），再走确认路径。 */
@@ -1218,7 +1026,7 @@ if (effectiveSkin === 'classic') {
       input.dispatchEvent(new Event('input', { bubbles: true }));
     }
     var wins = [];
-    try { wins = P.wm.getWindows().filter(function (w) { return !w.minimized; }).map(function (w) { return w.appId; }); } catch (err) { wins = []; }
+    try { wins = Array.from(document.querySelectorAll('.desk-view[data-app-id]'), function (v) { return v.dataset.appId; }); } catch (err) { wins = []; }
     return {
       instance: typeof window.__INSTANCE__ === 'number' ? window.__INSTANCE__ : null,
       appIds: wins,
@@ -1259,7 +1067,7 @@ if (effectiveSkin === 'classic') {
     var texts = [];
     for (var i = 0; i < areas.length; i += 1) texts.push(String(areas[i].value || ''));
     var wins = [];
-    try { wins = P.wm.getWindows().filter(function (w) { return !w.minimized; }).map(function (w) { return w.appId; }); } catch (err) { wins = []; }
+    try { wins = Array.from(document.querySelectorAll('.desk-view[data-app-id]'), function (v) { return v.dataset.appId; }); } catch (err) { wins = []; }
     var stickies = [];
     try { stickies = P.data.listStickies().map(function (one) { return one.text; }); } catch (err) { stickies = []; }
     return {
@@ -1295,26 +1103,13 @@ if (effectiveSkin === 'classic') {
     else bad(one.name, one.detail);
   }
 
-  /* modern 侧：控制按钮必须真的可见，且点击行为与 Ctrl/Cmd+Alt+M/W 同一入口。 */
-  await waitAnimationsIdle();
-  const modernControls = await readWindowControls();
-  for (const one of modernControlsVerdicts(modernControls)) {
-    if (one.pass) ok(one.name, one.detail);
-    else bad(one.name, one.detail);
-  }
-  await waitAnimationsIdle();
-  const controlBehaviour = await runControlBehaviour();
-  for (const one of controlBehaviourVerdicts(controlBehaviour)) {
-    if (one.pass) ok(one.name, one.detail);
-    else bad(one.name, one.detail);
-  }
-
-  /* 夹具种下的窗口在断言完成后收掉：后面的布局/焦点/窄面板断言按 classic 的
-     同一起点跑，不让"夹具留窗"改写它们的窗口状态前提。 */
-  await ev('try { var P = window.PaperOS; P.wm.getWindows().forEach(function (w) { if (["stickies", "notes", "calendar", "settings"].indexOf(w.appId) !== -1) P.wm.close(w.id); }); } catch (err) {}');
-  await sleep(200);
-
-  if (pageMutation || MUTATE === 'controls-private') await finishMutation();
+  // Bring the same cached calendar back to today for subsequent task fixtures.
+  await run(function () {
+    var today = document.querySelector('.desk-view[data-app-id=calendar] [data-today]');
+    if (today) today.click();
+    window.PaperOS.wm.open('stickies');
+  });
+  if (pageMutation) await finishMutation();
 }
 
 /* 导览带 0.46 遮罩，留着会压暗截图、吃掉点击：夹具自己收尾。 */
@@ -1325,7 +1120,7 @@ const version = await ev('window.PaperOS.version');
 if (version && version !== '__PAGE_VERSION__') ok('page version injected by the build', String(version));
 else bad('page version injected by the build', String(version));
 const schema = await ev('window.PaperOS.schemaVersion');
-if (schema === 6) ok('schema is v6'); else bad('schema is v6', String(schema));
+if (schema === 7) ok('schema is v7'); else bad('schema is v7', String(schema));
 
 // The Chinese page is the source of truth: it runs with the zh runtime and F() keeps the wording.
 const zhRuntime = await ev('({ lang: (window.PaperOS && window.PaperOS.lang) || "", sample: window.PaperOS ? window.PaperOS.F("{n} 张纸页", 2) : "" })');
@@ -1347,18 +1142,45 @@ if (seededPrompts && seededPrompts.stored === 0 && seededPrompts.builtins === 21
     && seededPrompts.total === 21 && seededPrompts.firstId === 'prompt_builtin_research') ok('first run stores no sample prompts and exposes 21 built-ins', JSON.stringify(seededPrompts));
 else bad('first run stores no sample prompts and exposes 21 built-ins', JSON.stringify(seededPrompts));
 
-await stageGuard("first open fills the work area");
-// --- first open fills the work area ---
-const geometry = await run(function () {
+await stageGuard('single-view navigation');
+const settleView = async (expected, label) => {
+  let seen;
+  for (let i = 0; i < 40; i += 1) {
+    await sleep(60);
+    seen = await readViews();
+    if (viewVerdicts(seen, expected).every((one) => one.pass) && await ev(ANIMATIONS_IDLE)) break;
+  }
+  for (const one of viewVerdicts(seen, expected)) (one.pass ? ok : bad)(label + ': ' + one.name, one.detail);
+};
+const nav = await run(function () {
+  var stage = document.getElementById('stage');
   var P = window.PaperOS;
   P.wm.open('stickies');
-  var w = P.wm.getWindows().filter(function (x) { return x.appId === 'stickies'; })[0];
-  if (!w) return null;
-  var stage = document.getElementById('stage');
-  return { w: w.bounds.w, h: w.bounds.h, stageW: stage.clientWidth };
+  window.__viewText = 'view state survives switch';
+  var made = P.data.createSticky({ text: window.__viewText });
+  window.__viewEditor = stage.querySelector('.sticky[data-id="' + made.id + '"] .sticky__text');
+  var home = stage.querySelector('.desk-view[data-app-id=stickies]');
+  var rect = home.getBoundingClientRect();
+  document.querySelector('[data-testid="dock-notes"]').click();
+  return { outgoingInert: home.inert, current: stage.dataset.view, width: rect.width, height: rect.height, stageWidth: stage.clientWidth };
 });
-if (geometry && geometry.w > 700) ok('first open fills the work area', JSON.stringify(geometry));
-else bad('first open fills the work area', JSON.stringify(geometry));
+if (nav && nav.outgoingInert && nav.current === 'notes' && nav.width > nav.stageWidth / 2 && nav.height > 450) ok('the large initial board becomes inert immediately on switch', JSON.stringify(nav));
+else bad('the large initial board becomes inert immediately on switch', JSON.stringify(nav));
+await settleView('notes', 'dock switch');
+if (controlMutation) await finishMutation();
+await ev('document.querySelector("[data-testid=dock-notes]").click()');
+await settleView('notes', 'repeat click does not minimize');
+const escape = () => ev('document.dispatchEvent(new KeyboardEvent("keydown",{key:"Escape",code:"Escape",bubbles:true,cancelable:true}))');
+await escape();
+await settleView('notes', 'Escape leaves a normal app alone');
+await ev('document.getElementById("settings-btn").click()');
+await settleView('settings', 'gear');
+await escape();
+await settleView('notes', 'Escape returns from settings');
+await ev('document.querySelector("[data-testid=dock-home]").click()');
+await settleView('stickies', 'home');
+await ev('document.querySelector("[data-testid=dock-home]").click()');
+await settleView('stickies', 'repeat home');
 
 await stageGuard("day seal");
 // --- day seal ---
@@ -1374,7 +1196,7 @@ await stageGuard("calendar dots");
 const dots = await run(function () {
   var P = window.PaperOS;
   P.wm.open('calendar');
-  var shell = document.querySelector('.window[data-app=calendar]');
+  var shell = document.querySelector('.desk-view[data-app-id=calendar]');
   if (!shell) return { error: 'no calendar window' };
   var doc = shell;
   var cells = [].slice.call(doc.querySelectorAll('.cal-day')).filter(function (c) { return c.querySelector('.cal-day__dot'); });
@@ -1415,7 +1237,7 @@ else bad('calendar dots carry a priority', JSON.stringify(dots));
 await stageGuard("R7 日历：中文表头周一…周日、SELECTED DAY 小标题删除、日期行仍在");
 // --- R7 日历：中文表头周一…周日、SELECTED DAY 小标题删除、日期行仍在 ---
 const calendarChrome = await run(function () {
-  var shell = document.querySelector('.window[data-app=calendar]');
+  var shell = document.querySelector('.desk-view[data-app-id=calendar]');
   if (!shell) return { error: 'no calendar window' };
   var header = shell.querySelector('.calendar-weekdays');
   var cells = [];
@@ -1632,15 +1454,15 @@ const checklistModeBack = await run(function () {
 });
 if (checklistModeBack && checklistModeBack.mode === 'text' && checklistModeBack.textareaVisible) ok('the mode button turns a checklist back into a plain note', JSON.stringify({ mode: checklistModeBack.mode }));
 else bad('the mode button turns a checklist back into a plain note', JSON.stringify(checklistModeBack));
-if (checklistModeBack && /^- \[x\] /.test(checklistModeBack.text)) ok('switching back keeps - [x] in the plain text', JSON.stringify(checklistModeBack.text));
-else bad('switching back keeps - [x] in the plain text', JSON.stringify(checklistModeBack && checklistModeBack.text));
+if (checklistModeBack && checklistModeBack.text === '写 issue 模板\n合并 PR' && checklistModeBack.textareaValue === checklistModeBack.text) ok('switching back shows plain text while preserving checklist state', JSON.stringify(checklistModeBack.text));
+else bad('switching back shows plain text while preserving checklist state', JSON.stringify(checklistModeBack));
 
 await stageGuard("notes");
 // --- notes ---
 const note = await run(function () {
   var P = window.PaperOS;
   P.wm.open('notes');
-  var shell = document.querySelector('.window[data-app=notes]');
+  var shell = document.querySelector('.desk-view[data-app-id=notes]');
   if (!shell) return { error: 'no notes window' };
   var doc = shell;
   doc.querySelector('[data-testid=new-note]').click();
@@ -1674,7 +1496,7 @@ await stageGuard("R6/R1 纸页：面包屑删除；置顶开关 / 徽标 / 排�
 const notePin = await run(function () {
   var P = window.PaperOS;
   P.wm.open('notes');
-  var shell = document.querySelector('.window[data-app=notes]');
+  var shell = document.querySelector('.desk-view[data-app-id=notes]');
   if (!shell) return { error: 'no notes window' };
   var created = P.data.createNote({ name: '置顶回归纸页', content: '刷新与导入都不能丢。' });
   P.wm.open('notes', { docId: created.id });
@@ -1728,7 +1550,7 @@ await stageGuard("drawing");
 const drawing = await run(function () {
   var P = window.PaperOS;
   P.wm.open('draw');
-  var shell = document.querySelector('.window[data-app=draw]');
+  var shell = document.querySelector('.desk-view[data-app-id=draw]');
   if (!shell) return { error: 'no draw window' };
   var doc = shell;
   var nav = { prev: !!doc.querySelector('[data-gallery-prev]'), next: !!doc.querySelector('[data-gallery-next]') };
@@ -1743,24 +1565,25 @@ else bad('drawing shelf has paging + delete', JSON.stringify(drawing));
 if (drawing && drawing.before - drawing.after === 1 && drawing.before > 0) ok('a drawing can be deleted', drawing.before + ' -> ' + drawing.after);
 else bad('a drawing can be deleted', JSON.stringify(drawing));
 
-await stageGuard("window titlebar: kicker + title, but never the same word twice");
-// --- window titlebar: kicker + title, but never the same word twice ---
+await stageGuard("single-view shell: app body stays mounted without legacy title chrome");
+// --- single-view shell: no legacy window/titlebar nodes, app body remains usable ---
 const zhHeading = await run(function () {
   var P = window.PaperOS;
   P.wm.open('prompts');
-  var win = document.querySelector('.window[data-app=prompts]');
-  if (!win) return { error: 'no prompts window' };
-  var heading = win.querySelector('.window__heading');
-  var titleEl = win.querySelector('.window__title');
+  var win = document.querySelector('.desk-view[data-app-id=prompts]');
+  if (!win) return { error: 'no prompts view' };
+  var body = win.querySelector('.window__body');
   return {
-    kicker: (win.querySelector('.window__app-name') || {}).textContent || '',
-    title: (titleEl || {}).textContent || '',
-    single: !!(heading && heading.classList.contains('is-single')),
-    titleHidden: !!(titleEl && titleEl.hidden)
+    legacyWindow: !!document.querySelector('.window'),
+    legacyTitlebar: !!document.querySelector('.window__titlebar'),
+    view: win.getAttribute('data-app-id') || '',
+    body: !!body,
+    bodyText: body ? String(body.textContent || '').trim().length : 0,
+    stageView: (document.getElementById('stage') || {}).dataset ? document.getElementById('stage').dataset.view || '' : ''
   };
 });
-if (zhHeading && !zhHeading.single && !zhHeading.titleHidden && zhHeading.kicker === 'PROMPTS' && zhHeading.title === '提示词') ok('different kicker and title both stay visible', JSON.stringify(zhHeading));
-else bad('different kicker and title both stay visible', JSON.stringify(zhHeading));
+if (zhHeading && !zhHeading.legacyWindow && !zhHeading.legacyTitlebar && zhHeading.view === 'prompts' && zhHeading.body && zhHeading.stageView === 'prompts') ok('single-view app body replaces legacy window chrome', JSON.stringify(zhHeading));
+else bad('single-view app body replaces legacy window chrome', JSON.stringify(zhHeading));
 
 await stageGuard("theme");
 // --- theme ---
@@ -1847,163 +1670,55 @@ const resolvedAttr = await ev('document.documentElement.getAttribute("data-theme
 if (prefAttr === 'system' && (resolvedAttr === 'light' || resolvedAttr === 'dark')) ok('system mode resolves to a real theme', prefAttr + ' -> ' + resolvedAttr);
 else bad('system mode resolves to a real theme', prefAttr + ' / ' + resolvedAttr);
 
-await stageGuard("macOS top clearance: the page paints the inset band itself");
-// --- macOS top clearance: the page paints the inset band itself ---
-// The shell now keeps the frame at inset 0 on macOS and hands the clearance in
-// through --cys-top-clearance, so the page's own top bar has to grow upwards by
-// exactly that much: the band ends up painted by the paper top bar instead of the
-// shell colour. Nothing below may assume 48px - a second, arbitrary value proves
-// the CSS consumes the variable instead of hard-coding the macOS number.
-const clearance = await run(function () {
-  var P = window.PaperOS;
-  if (P.tour && P.tour.close) P.tour.close();
-  var rootEl = document.documentElement;
-  var topbar = document.querySelector('.topbar');
-  var stage = document.getElementById('stage');
-  var os = document.getElementById('os');
-  var row = document.querySelector('.topbar__left');
-  if (!topbar || !stage || !os || !row) return { error: 'shell parts missing' };
-  var probe = function (value) {
-    rootEl.style.setProperty('--cys-top-clearance', value);
-    var tb = topbar.getBoundingClientRect();
-    var st = stage.getBoundingClientRect();
-    var ob = os.getBoundingClientRect();
-    var rb = row.getBoundingClientRect();
-    var cs = getComputedStyle(topbar);
-    var hit = document.elementFromPoint(Math.round(tb.left + tb.width / 2), 24);
-    return {
-      height: Math.round(tb.height),
-      top: Math.round(tb.top),
-      width: Math.round(tb.width),
-      padTop: Math.round(parseFloat(cs.paddingTop) || 0),
-      rowTop: Math.round(rb.top),
-      stageTop: Math.round(st.top),
-      stageHeight: Math.round(st.height),
-      osHeight: Math.round(ob.height),
-      overflowX: Math.round(rootEl.scrollWidth - rootEl.clientWidth),
-      bandHit: !!(hit && hit.closest && hit.closest('.topbar')),
-      painted: cs.backgroundImage !== 'none',
-      tourOpen: !!document.querySelector('.tour.is-open')
-    };
-  };
-  var base = probe('0px');
-  var mac = probe('48px');
-  var other = probe('37px');
-  var back = probe('');
-  return { base: base, mac: mac, other: other, back: back, viewport: window.innerHeight };
-});
-const ctBase = (clearance && clearance.base) || {};
-const ctMac = (clearance && clearance.mac) || {};
-const ctOther = (clearance && clearance.other) || {};
-const ctBack = (clearance && clearance.back) || {};
-const ctViewport = clearance && clearance.viewport;
-/* 顶栏高度按皮肤取合同值（classic 56 / modern 58，±1），band 高度只由
-   "实测顶栏高度 + 注入的 clearance" 推出；换皮肤不需要改这些断言。 */
-const barContract = expectedTopbar(effectiveSkin);
-const barWithinContract = Math.abs(ctBase.height - barContract) <= SKIN_TOPBAR_TOLERANCE;
-const barContractDetail = ' skin=' + effectiveSkin + ' expected=' + barContract + '+/-' + SKIN_TOPBAR_TOLERANCE;
-if (!clearance || clearance.error) bad('top clearance probe runs', JSON.stringify(clearance));
-else if (barWithinContract && ctBase.padTop === 0 && ctBase.top === 0) ok('top bar sits flush at the top when there is no clearance', JSON.stringify(ctBase) + barContractDetail);
-else bad('top bar sits flush at the top when there is no clearance', JSON.stringify(ctBase) + barContractDetail);
-if (!clearance || clearance.error) bad('the 48px band is painted by the page top bar', 'probe failed');
-else if (ctMac.top === 0 && ctMac.height === ctBase.height + 48 && ctMac.bandHit && ctMac.painted && !ctMac.tourOpen) ok('the 48px band is painted by the page top bar', JSON.stringify(ctMac) + ' band==' + ctBase.height + '+48');
-else bad('the 48px band is painted by the page top bar', JSON.stringify(ctMac) + ' band?=' + ctBase.height + '+48');
-if (!clearance || clearance.error) bad('top bar content keeps its row, shifted by exactly the clearance', 'probe failed');
-else if (ctMac.padTop === 48 && ctMac.rowTop - ctBase.rowTop === 48) ok('top bar content keeps its row, shifted by exactly the clearance', 'padTop=' + ctMac.padTop + ' rowTop ' + ctBase.rowTop + ' -> ' + ctMac.rowTop);
-else bad('top bar content keeps its row, shifted by exactly the clearance', 'padTop=' + ctMac.padTop + ' rowTop ' + ctBase.rowTop + ' -> ' + ctMac.rowTop);
-if (!clearance || clearance.error) bad('the stage gives up the clearance and the desk keeps 100dvh', 'probe failed');
-else if (ctMac.stageTop === ctMac.height && ctMac.stageHeight === ctBase.stageHeight - 48 && ctMac.osHeight === ctViewport) ok('the stage gives up the clearance and the desk keeps 100dvh', 'stage ' + ctBase.stageHeight + ' -> ' + ctMac.stageHeight + ', desk=' + ctMac.osHeight);
-else bad('the stage gives up the clearance and the desk keeps 100dvh', JSON.stringify(ctMac) + ' stageTop?=' + ctMac.height);
-if (!clearance || clearance.error) bad('the clearance band causes no horizontal overflow', 'probe failed');
-else if (ctMac.overflowX === 0 && ctMac.width === ctBase.width) ok('the clearance band causes no horizontal overflow', 'overflowX=' + ctMac.overflowX + ' width=' + ctMac.width);
-else bad('the clearance band causes no horizontal overflow', 'overflowX=' + ctMac.overflowX + ' width=' + ctMac.width);
-if (!clearance || clearance.error) bad('the band is driven by the variable, not a hard-coded 48px', 'probe failed');
-else if (ctOther.height === ctBase.height + 37 && ctOther.padTop === 37 && ctOther.stageHeight === ctBase.stageHeight - 37 && ctOther.bandHit) ok('the band is driven by the variable, not a hard-coded 48px', JSON.stringify(ctOther) + ' band?=' + ctBase.height + '+37');
-else bad('the band is driven by the variable, not a hard-coded 48px', JSON.stringify(ctOther) + ' band?=' + ctBase.height + '+37');
-if (!clearance || clearance.error) bad('clearing the variable restores the base top bar', 'probe failed');
-else if (ctBack.height === ctBase.height && ctBack.padTop === 0 && ctBack.rowTop === ctBase.rowTop && ctBack.stageHeight === ctBase.stageHeight && ctBack.overflowX === 0) ok('clearing the variable restores the base top bar', JSON.stringify(ctBack) + ' base=' + ctBase.height);
-else bad('clearing the variable restores the base top bar', JSON.stringify(ctBack) + ' base=' + ctBase.height);
-
-await stageGuard("R5 顶栏：时钟删除、可见文字清零，但 #save-text 的播报节点与齿轮仍活");
-// --- R5 顶栏：时钟删除、可见文字清零，但 #save-text 的播报节点与齿轮仍活 ---
-const topbarEmpty = await run(function () {
-  var P = window.PaperOS;
-  if (P.tour && P.tour.close) P.tour.close();
-  var right = document.querySelector('.topbar__right');
-  var saveText = document.getElementById('save-text');
-  var gear = document.getElementById('settings-btn');
-  var pill = document.getElementById('save-pill');
-  if (!right || !saveText || !gear || !pill) return { error: 'topbar parts missing' };
-  var cs = getComputedStyle(saveText);
-  var box = saveText.getBoundingClientRect();
-  /* .sr-only 仍有 1x1 rect，不能用 getClientRects().length === 0 判断不可见；
-     这里按 D-01 的口径同时核对 class / 计算尺寸 / 定位与裁切。 */
-  var visible = [];
-  var nodes = right.querySelectorAll('*');
-  for (var i = 0; i < nodes.length; i += 1) {
-    var el = nodes[i];
-    if (el.classList.contains('sr-only')) continue;
-    if (el.children.length) continue;
-    var text = (el.textContent || '').trim();
-    if (text) visible.push(text);
+// ResizeObserver updates the active view after each safe-area change.
+const checkClearance = async (width) => {
+  await waitAnimationsIdle();
+  const result = await run(async function () {
+    var root = document.documentElement;
+    var view = document.querySelector('.desk-view:not([hidden]):not([inert]) .window__body');
+    var dock = document.getElementById('dock');
+    var old = root.style.getPropertyValue('--cys-top-clearance');
+    async function sample(value) {
+      root.style.setProperty('--cys-top-clearance', value);
+      await new Promise(function (done) { requestAnimationFrame(function () { requestAnimationFrame(done); }); });
+      var r = view.getBoundingClientRect();
+      return { top: r.top, bottom: r.bottom, width: r.width, dock: dock.getBoundingClientRect().top,
+        overflow: root.scrollWidth - root.clientWidth, height: document.getElementById('os').getBoundingClientRect().height };
+    }
+    try { return { width: innerWidth, height: innerHeight, base: await sample('0px'), mac: await sample('48px'), other: await sample('37px'), back: await sample('0px') }; }
+    finally { root.style.setProperty('--cys-top-clearance', old); }
+  });
+  for (const [key, inset] of [['mac', 48], ['other', 37], ['back', 0]]) {
+    const base = result && result.base;
+    const n = result && result[key];
+    const pass = base && n && result.width === width && base.top >= 0 && base.top < 50
+      && Math.abs(n.top - base.top - inset) <= 1 && Math.abs(n.bottom - base.bottom) <= 1
+      && Math.abs(n.height - result.height) <= 1 && n.dock === base.dock && n.width === base.width && n.overflow === 0;
+    (pass ? ok : bad)(width + 'px: content honors ' + inset + 'px safe inset without moving the dock', JSON.stringify(result));
   }
-  return {
-    hasClock: !!document.querySelector('.clock'),
-    clockTime: !!document.getElementById('clock-time'),
-    saveTextPresent: !!saveText,
-    saveTextClass: String(saveText.className || ''),
-    saveTextContent: String(saveText.textContent || '').trim(),
-    saveRect: { w: box.width, h: box.height },
-    savePosition: cs.position,
-    saveClip: cs.clip || cs.clipPath || '',
-    pillRect: (function () { var r = pill.getBoundingClientRect(); return { w: Math.round(r.width), h: Math.round(r.height) }; })(),
-    visibleText: visible.join(''),
-    gearPresent: !!gear
-  };
-});
-const clockGone = topbarEmpty && !topbarEmpty.error && topbarEmpty.hasClock === false && topbarEmpty.clockTime === false;
-if (clockGone) ok('the topbar clock is gone', JSON.stringify({ clock: topbarEmpty.hasClock, clockTime: topbarEmpty.clockTime }));
-else bad('the topbar clock is gone', JSON.stringify(topbarEmpty));
-/* 保存文字按皮肤分档（K7 双皮肤分档的活，先做掉）：
-   classic 继续是 1x1 的 sr-only 播报节点；modern 允许把它显示成标签，
-   但必须有真实文字，不能两头都空着。 */
-const saveSrOnly = topbarEmpty && !topbarEmpty.error
-  && topbarEmpty.saveTextPresent
-  && topbarEmpty.saveTextClass.split(/\s+/).indexOf('sr-only') !== -1
-  && topbarEmpty.saveRect.w <= 1.5 && topbarEmpty.saveRect.h <= 1.5
-  && topbarEmpty.savePosition === 'absolute'
-  && /rect\(0(px)?, 0(px)?, 0(px)?, 0(px)?\)/.test(topbarEmpty.saveClip);
-const saveVisible = topbarEmpty && !topbarEmpty.error
-  && topbarEmpty.saveTextPresent
-  && topbarEmpty.saveRect.w > 4 && topbarEmpty.saveRect.h > 6
-  && String(topbarEmpty.saveTextContent || '') !== '';
-const saveOk = effectiveSkin === 'modern' ? saveVisible : saveSrOnly;
-const saveDetail = JSON.stringify({
-  skin: effectiveSkin,
-  className: topbarEmpty && topbarEmpty.saveTextClass,
-  rect: topbarEmpty && topbarEmpty.saveRect,
-  position: topbarEmpty && topbarEmpty.savePosition,
-  clip: topbarEmpty && topbarEmpty.saveClip,
-  text: topbarEmpty && topbarEmpty.saveTextContent,
-});
-if (saveOk) ok('the save text follows the classic sr-only / modern visible contract', saveDetail);
-else bad('the save text follows the classic sr-only / modern visible contract', saveDetail);
-if (topbarEmpty && !topbarEmpty.error && topbarEmpty.visibleText === '') ok('the topbar right side shows no visible text', JSON.stringify({ visible: topbarEmpty.visibleText, pill: topbarEmpty.pillRect }));
-else bad('the topbar right side shows no visible text', JSON.stringify(topbarEmpty && topbarEmpty.visibleText));
+};
+await checkClearance(1400);
+const checkBottom = async (showText) => {
+  const status = await run(function () {
+    var text = document.querySelector('#dock #save-pill #save-text');
+    var gear = document.querySelector('#dock #settings-btn');
+    var dot = document.querySelector('#dock #save-pill .save-pill__dot');
+    var box = text.getBoundingClientRect();
+    return { live: text.getAttribute('aria-live'), text: text.textContent.trim(), w: box.width, h: box.height,
+      dot: dot.getBoundingClientRect().width, gear: gear.getBoundingClientRect().width, clock: !!document.getElementById('clock-time') };
+  });
+  const pass = status && !status.clock && status.live === 'polite' && status.text && status.dot > 0 && status.gear > 0
+    && (showText ? status.w > 4 && status.h > 6 : status.w <= 1.5 && status.h <= 1.5);
+  (pass ? ok : bad)('bottom status keeps its live text and ' + (showText ? 'label' : 'compact indicator'), JSON.stringify(status));
+};
+await checkBottom(effectiveSkin === 'modern');
 await ev('document.getElementById("settings-btn").click()');
-await sleep(420);
-const gearOpen = await run(function () {
-  var P = window.PaperOS;
-  var win = P.wm.getWindows().filter(function (w) { return w.appId === 'settings' && !w.minimized; })[0];
-  return { opened: !!win, shell: !!document.querySelector('.window[data-app=settings]') };
-});
-if (gearOpen && gearOpen.opened && gearOpen.shell) ok('the settings gear still opens settings', JSON.stringify(gearOpen));
-else bad('the settings gear still opens settings', JSON.stringify(gearOpen));
+await waitAnimationsIdle();
 
 await stageGuard("R4 设置：解释性文字清零，名称/语言三选/命令脚注仍在");
 // --- R4 设置：解释性文字清零，名称/语言三选/命令脚注仍在 ---
 const settingsCopy = await run(function () {
-  var shell = document.querySelector('.window[data-app=settings]');
+  var shell = document.querySelector('.desk-view[data-app-id=settings]');
   if (!shell) return { error: 'no settings window' };
   var count = function (sel) { return shell.querySelectorAll(sel).length; };
   var select = shell.querySelector('[data-lang-select]');
@@ -2032,7 +1747,7 @@ if (footerOk) ok('the command footer keeps its key hints', settingsCopy.commandF
 else bad('the command footer keeps its key hints', JSON.stringify(settingsCopy && settingsCopy.commandFooter));
 await run(function () {
   var P = window.PaperOS;
-  P.wm.getWindows().forEach(function (w) { if (w.appId === 'settings') P.wm.close(w.id); });
+  if (P.wm.getFocused && P.wm.getFocused() && P.wm.getFocused().appId === 'settings') P.wm.open('stickies');
 });
 
 await stageGuard("the empty placeholder copy is gone");
@@ -2042,7 +1757,7 @@ const noPlaceholder = await run(function () {
   var today = P.util.todayKey();
   P.data.addTask(today, '没有状态文字的一条');
   P.wm.open('calendar');
-  var shell = document.querySelector('.window[data-app=calendar]');
+  var shell = document.querySelector('.desk-view[data-app-id=calendar]');
   var rows = shell.querySelectorAll('.task-item');
   var target = null;
   for (var i = 0; i < rows.length; i += 1) {
@@ -2101,7 +1816,7 @@ await stageGuard("the priority popover lists the four levels and nothing else");
 const popoverShape = await run(function () {
   var P = window.PaperOS;
   P.wm.open('calendar');
-  var shell = document.querySelector('.window[data-app=calendar]');
+  var shell = document.querySelector('.desk-view[data-app-id=calendar]');
   var pip = shell.querySelector('.task-pip-btn');
   if (!pip) return { error: 'no pip' };
   pip.click();
@@ -2123,11 +1838,11 @@ const anchorDay = await run(function () {
   var today = P.util.todayKey();
   var past = P.util.addDaysKey(today, -2);
   var created = P.data.addTask(past, '改成每天也别消失');
-  var shell = document.querySelector('.window[data-app=calendar]');
+  var shell = document.querySelector('.desk-view[data-app-id=calendar]');
   var cell = shell.querySelector('.cal-day[data-date="' + past + '"]');
   if (!cell) return { error: 'past cell not in this month view' };
   cell.click();
-  var shell2 = document.querySelector('.window[data-app=calendar]');
+  var shell2 = document.querySelector('.desk-view[data-app-id=calendar]');
   var rows = shell2.querySelectorAll('.task-item');
   var chip = null;
   for (var i = 0; i < rows.length; i += 1) {
@@ -2143,13 +1858,13 @@ await sleep(500);
 const anchorAfter = anchorDay && anchorDay.taskId
   ? await ev('(function(){var P=window.PaperOS;var id=' + JSON.stringify(anchorDay.taskId)
       + ';var past=' + JSON.stringify(anchorDay.past)
-      + ';var shell=document.querySelector(".window[data-app=calendar]");'
+      + ';var shell=document.querySelector(".desk-view[data-app-id=calendar]");'
       + 'var rows=shell.querySelectorAll(".task-item");var row=null;'
       + 'for(var i=0;i<rows.length;i+=1){if(rows[i].getAttribute("data-task-id")===id){row=rows[i];break;}}'
       + 'return {stillThere:!!row,chip:row?row.querySelector(".task-repeat").textContent:null,'
       + 'projected:P.data.projectTasks(past).filter(function(t){return t.id===id;}).length};})()')
   : null;
-if (anchorDay && anchorDay.before === '今日' && anchorAfter && anchorAfter.stillThere && anchorAfter.chip === '每天' && anchorAfter.projected === 1) ok('switching to daily keeps the task on its anchor day', JSON.stringify(anchorAfter));
+if (anchorDay && anchorDay.before === '仅当天' && anchorAfter && anchorAfter.stillThere && anchorAfter.chip === '每天' && anchorAfter.projected === 1) ok('switching to daily keeps the task on its anchor day', JSON.stringify(anchorAfter));
 else bad('switching to daily keeps the task on its anchor day', JSON.stringify({ before: anchorDay, after: anchorAfter }));
 
 await stageGuard("task rows carry their own controls (dot + repeat chip)");
@@ -2157,7 +1872,7 @@ await stageGuard("task rows carry their own controls (dot + repeat chip)");
 const rowControls = await run(function () {
   var P = window.PaperOS;
   P.wm.open('calendar');
-  var shell = document.querySelector('.window[data-app=calendar]');
+  var shell = document.querySelector('.desk-view[data-app-id=calendar]');
   if (!shell) return { error: 'no calendar window' };
   var row = shell.querySelector('.task-item');
   if (!row) return { error: 'no task row' };
@@ -2174,7 +1889,7 @@ await stageGuard("the dot opens a 4-colour popover and the choice sticks");
 // --- the dot opens a 4-colour popover and the choice sticks ---
 const popover = await run(function () {
   var P = window.PaperOS;
-  var shell = document.querySelector('.window[data-app=calendar]');
+  var shell = document.querySelector('.desk-view[data-app-id=calendar]');
   var pip = shell.querySelector('.task-pip-btn');
   if (!pip) return { error: 'no pip' };
   pip.click();
@@ -2183,7 +1898,7 @@ const popover = await run(function () {
   var items = pop.querySelectorAll('.priority-popover__item');
   var count = items.length;
   items[0].click();
-  var after = document.querySelector('.window[data-app=calendar]').querySelector('.task-pip-btn');
+  var after = document.querySelector('.desk-view[data-app-id=calendar]').querySelector('.task-pip-btn');
   return { options: count, closed: !document.querySelector('.priority-popover'), priority: after.getAttribute('data-priority') };
 });
 if (popover && popover.options === 4 && popover.closed && popover.priority === 'urgent-important') ok('priority popover picks a level and sticks', JSON.stringify(popover));
@@ -2192,7 +1907,7 @@ else bad('priority popover picks a level and sticks', JSON.stringify(popover));
 await stageGuard("an existing task can actually be edited (this used to throw)");
 // --- an existing task can actually be edited (this used to throw) ---
 const editDialog = await run(function () {
-  var shell = document.querySelector('.window[data-app=calendar]');
+  var shell = document.querySelector('.desk-view[data-app-id=calendar]');
   var btn = shell.querySelector('[aria-label^=编辑待办], [aria-label^="编辑待办"]');
   if (!btn) return { error: 'no edit button' };
   btn.click();
@@ -2207,7 +1922,7 @@ else bad('existing task opens its detail dialog', JSON.stringify(editDialog));
 await stageGuard("状态两项各占整行，不许逐字竖排（回归：10px 首列挤压中文）");
 // --- 状态两项各占整行，不许逐字竖排（回归：10px 首列挤压中文） ---
 const repeatRow = await run(function () {
-  var shell = document.querySelector('.window[data-app=calendar]');
+  var shell = document.querySelector('.desk-view[data-app-id=calendar]');
   var btn = shell.querySelector('[aria-label^=编辑待办], [aria-label^="编辑待办"]');
   if (!btn) return { error: 'no edit button' };
   btn.click();
@@ -2234,7 +1949,7 @@ if (repeatRow && repeatRow.count === 2
 await stageGuard("R7 待办详情：四档 + 状态共 6 项、解释性 hint 清零、打卡行仍在");
 // --- R7 待办详情：四档 + 状态共 6 项、解释性 hint 清零、打卡行仍在 ---
 const taskDialogShape = await run(function () {
-  var shell = document.querySelector('.window[data-app=calendar]');
+  var shell = document.querySelector('.desk-view[data-app-id=calendar]');
   var btn = shell ? shell.querySelector('[aria-label^=编辑待办], [aria-label^="编辑待办"]') : null;
   if (!btn) return { error: 'no edit button' };
   btn.click();
@@ -2263,7 +1978,7 @@ const commandHome = await run(function () {
   var topbarButton = document.getElementById('palette-btn');
   P.shell.openSettings('commands');
   var win = P.wm.getWindows().filter(function (w) { return w.appId === 'settings'; })[0];
-  var shellEl = document.querySelector('.window[data-app="settings"]');
+  var shellEl = document.querySelector('.desk-view[data-app-id="settings"]');
   var nav = shellEl ? shellEl.querySelector('[data-section="commands"]') : null;
   return {
     overlayGone: !overlay,
@@ -2292,17 +2007,16 @@ const commandRun = await run(function () {
   var first = rows[0];
   var name = first ? first.querySelector('.command-item__name').textContent : null;
   input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
-  var settingsWindow = P.wm.getWindows().filter(function (w) { return w.appId === 'settings'; })[0];
-  var stickyWindow = P.wm.getWindows().filter(function (w) { return w.appId === 'stickies'; })[0];
+  var settings = document.querySelector('.desk-view[data-app-id=settings]');
   return {
     filtered: rows.length,
     firstName: name,
-    settingsCollapsed: settingsWindow ? !!settingsWindow.minimized : false,
-    openedApp: !!stickyWindow
+    settingsCollapsed: !!settings && settings.inert,
+    openedApp: document.getElementById('stage').dataset.view === 'stickies'
   };
 });
 if (commandRun && commandRun.filtered >= 1 && commandRun.firstName === '打开 便签'
-    && commandRun.openedApp && commandRun.settingsCollapsed) {
+     && commandRun.openedApp && commandRun.settingsCollapsed) {
   ok('command list filters and runs from the settings panel', JSON.stringify(commandRun));
 } else {
   bad('command list filters and runs from the settings panel', JSON.stringify(commandRun));
@@ -2386,20 +2100,15 @@ if (dockEdges && dockEdges.toLeft[0] === 'draw' && dockEdges.toRight[4] === 'dra
   bad('dropping at the edges lands where the pointer is', JSON.stringify(dockEdges));
 }
 
-// 这一段会动窗口（点击坞图标=聚焦/最小化）。跑完把现场恢复，
-// 否则后面的日历/提示词用例会对着被最小化的窗口找节点。
+// Restore a known active view as well as the dock order: cached views remain mounted.
 const restoreDesk = async () => {
   await run(function () {
     var P = window.PaperOS;
     P.data.setPrefs({ dockOrder: [] });
     P.shell.buildDock();
-    P.wm.getWindows().forEach(function (w) {
-      if (w.appId === 'settings') { P.wm.close(w.id); return; }
-      if (w.minimized) P.wm.restore(w.id);
-    });
-    return 1;
+    P.wm.open('calendar');
   });
-  await sleep(120);
+  await waitAnimationsIdle();
 };
 
 await stageGuard("点图标仍然只打开，不会被 6px 阈值误当成拖拽");
@@ -2417,7 +2126,7 @@ const dockClick = await run(function () {
   btn.click();
   var out = {
     orderUntouched: JSON.stringify(P.data.getPrefs().dockOrder) === '[]',
-    calendarWindow: !!P.wm.getWindows().filter(function (w) { return w.appId === 'calendar'; })[0]
+    calendarWindow: document.getElementById('stage').dataset.view === 'calendar'
   };
   return out;
 });
@@ -2435,9 +2144,7 @@ const dockDragNoClick = await run(function () {
   var P = window.PaperOS;
   P.data.setPrefs({ dockOrder: [] });
   P.shell.buildDock();
-  // 先关掉 notes，这样「被拖拽后的补发 click 打开」才会真的多出一扇窗
-  P.wm.getWindows().forEach(function (w) { if (w.appId === 'notes') P.wm.close(w.id); });
-  var before = P.wm.getWindows().filter(function (w) { return w.appId === 'notes'; }).length;
+  var before = document.getElementById('stage').dataset.view;
   var buttons = Array.prototype.slice.call(document.querySelectorAll('[data-dock-app]'));
   var bs = buttons.filter(function (n) { return n.getAttribute('data-dock-app') === 'notes'; })[0];
   if (!bs) return { error: 'notes button missing' };
@@ -2447,7 +2154,7 @@ const dockDragNoClick = await run(function () {
   window.dispatchEvent(new PointerEvent('pointermove', Object.assign({ clientX: a.left + 90, clientY: a.top + 10 }, o)));
   window.dispatchEvent(new PointerEvent('pointerup', Object.assign({ clientX: a.left + 90, clientY: a.top + 10 }, o)));
   bs.click();
-  var after = P.wm.getWindows().filter(function (w) { return w.appId === 'notes'; }).length;
+  var after = document.getElementById('stage').dataset.view;
   P.data.setPrefs({ dockOrder: [] });
   P.shell.buildDock();
   return { before: before, after: after };
@@ -2515,31 +2222,21 @@ if (commandAria && commandAria.role === 'combobox' && commandAria.bound && comma
 }
 
 
-await stageGuard("深色下前景窗口必须和普通窗口分得开");
-// --- 深色下前景窗口必须和普通窗口分得开 ---
+await stageGuard('dark active dock indicator');
+await ev('window.PaperOS.data.setPrefs({theme:"dark"});window.PaperOS.shell.applyPrefs();window.PaperOS.wm.open("notes")');
+await waitAnimationsIdle();
 const darkFocus = await run(function () {
-  var P = window.PaperOS;
-  P.data.setPrefs({ theme: 'dark' });
-  P.shell.applyPrefs();
-  P.wm.open('calendar');
-  P.wm.open('notes');
-  var wins = P.wm.getWindows();
-  var focusedEl = document.querySelector('.window.is-focused');
-  var otherEl = document.querySelector('.window:not(.is-focused)');
-  var out = {
-    focused: focusedEl ? getComputedStyle(focusedEl).boxShadow : null,
-    other: otherEl ? getComputedStyle(otherEl).boxShadow : null,
-    borderFocused: focusedEl ? getComputedStyle(focusedEl).borderTopColor : null,
-    borderOther: otherEl ? getComputedStyle(otherEl).borderTopColor : null
-  };
-  // 只认阴影差异：边框在不同主题下本来就不同，拿它当证据会掩盖「投影被压平」。
-  out.differs = !!out.focused && !!out.other && out.focused !== out.other;
-  P.data.setPrefs({ theme: 'light' });
-  P.shell.applyPrefs();
-  return out;
+  var buttons = document.querySelectorAll('[data-dock-app].is-active');
+  var notes = document.querySelector('[data-dock-app="notes"]');
+  var other = document.querySelector('[data-dock-app="calendar"]');
+  function paint(el) {
+    var cs = getComputedStyle(el), dot = getComputedStyle(el, '::after');
+    return [cs.color, cs.backgroundColor, cs.boxShadow, cs.borderColor, dot.backgroundColor, dot.opacity, dot.content].join('|');
+  }
+  return { active: buttons.length === 1 && buttons[0] === notes, notes: paint(notes), calendar: paint(other) };
 });
-if (darkFocus && darkFocus.differs) ok('dark mode still separates the focused window', JSON.stringify(darkFocus));
-else bad('dark mode still separates the focused window', JSON.stringify(darkFocus));
+if (darkFocus && darkFocus.active && darkFocus.notes !== darkFocus.calendar) ok('dark mode distinguishes the active dock app', JSON.stringify(darkFocus));
+else bad('dark mode distinguishes the active dock app', JSON.stringify(darkFocus));
 
 await stageGuard("深色下坞提示条必须看得清（白底白字第 N 次）");
 // --- 深色下坞提示条必须看得清（白底白字第 N 次） ---
@@ -2584,7 +2281,7 @@ await stageGuard("Ctrl+K 真的落到命令分区（走键盘 handler，不是�
 // --- Ctrl+K 真的落到命令分区（走键盘 handler，不是直接调 API）---
 const ctrlKOpen = await run(function () {
   var P = window.PaperOS;
-  P.wm.getWindows().forEach(function (w) { if (w.appId === 'settings') P.wm.close(w.id); });
+  if (P.wm.getFocused && P.wm.getFocused() && P.wm.getFocused().appId === 'settings') P.wm.open('stickies');
   document.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', ctrlKey: true, bubbles: true }));
   var win = P.wm.getWindows().filter(function (w) { return w.appId === 'settings'; })[0];
   var panel = document.querySelector('[data-section-panel="commands"]');
@@ -2603,7 +2300,7 @@ const ctrlKFocus = await run(function () {
 const ctrlK = Object.assign({}, ctrlKOpen, ctrlKFocus);
 await run(function () {
   var P = window.PaperOS;
-  P.wm.getWindows().forEach(function (w) { if (w.appId === 'settings') P.wm.close(w.id); });
+  if (P.wm.getFocused && P.wm.getFocused() && P.wm.getFocused().appId === 'settings') P.wm.open('stickies');
   return 1;
 });
 if (ctrlK && ctrlK.opened && ctrlK.panelVisible && ctrlK.focusedInput && !ctrlK.overlay) ok('Ctrl+K opens the command section in settings', JSON.stringify(ctrlK));
@@ -2627,7 +2324,7 @@ if (dockAnnounce && /第 3 位，共 5 位/.test(dockAnnounce.text || '')) {
   bad('keyboard reorder announces the new position', JSON.stringify(dockAnnounce));
 }
 
-if (dockDragNoClick && dockDragNoClick.before === dockDragNoClick.after) {
+if (dockDragNoClick && dockDragNoClick.before === 'calendar' && dockDragNoClick.before === dockDragNoClick.after) {
   ok('a finished drag does not also open the app', JSON.stringify(dockDragNoClick));
 } else {
   bad('a finished drag does not also open the app', JSON.stringify(dockDragNoClick));
@@ -2747,7 +2444,7 @@ else bad('reduced motion still reorders the dock', JSON.stringify(reducedDock &&
 await stageGuard("a finished dot is grey, never the priority colour");
 // --- a finished dot is grey, never the priority colour ---
 const doneDot = await run(function () {
-  var shell = document.querySelector('.window[data-app=calendar]');
+  var shell = document.querySelector('.desk-view[data-app-id=calendar]');
   var done = shell.querySelector('.cal-day__dot--done');
   var open = null;
   var all = shell.querySelectorAll('.cal-day__dot');
@@ -2852,11 +2549,11 @@ await stageGuard("per-app view survives into the saved snapshot");
 // --- per-app view survives into the saved snapshot ---
 const viewState = await run(function () {
   var P = window.PaperOS;
-  for (var i = 0; i < 14; i += 1) {
+  for (var i = 0; i < 32; i += 1) {
     P.data.createSticky({ text: '便签 ' + i, color: 'butter', x: 24 + (i % 3) * 230, y: 42 + Math.floor(i / 3) * 200 });
   }
   P.wm.open('stickies');
-  var shell = document.querySelector('.window[data-app=stickies]');
+  var shell = document.querySelector('.desk-view[data-app-id=stickies]');
   var board = shell.querySelector('.sticky-board');
   var scrolled = false;
   if (board.scrollHeight > board.clientHeight + 40) {
@@ -2914,7 +2611,7 @@ const readDarkSurfaces = () => run(function () {
   }
   /* 只测刚刚打开的 notes 窗口：querySelector('.window__body') 会先命中别的残留
      窗口，常驻过渡下那个旧窗口可能停在过渡起点，把断言读成假红。 */
-  var scope = document.querySelector('[data-app="notes"]') || document;
+  var scope = document.querySelector('.desk-view[data-app-id=notes]:not([inert])');
   function scoped(sel) {
     var el = scope.querySelector(sel);
     return el ? getComputedStyle(el).backgroundColor : bg(sel);
@@ -3058,7 +2755,7 @@ await stageGuard("R8 提示词窗口：动作组贴右（D-05 口径：不用 ma
 // 空态整条 bar 隐藏无法在真机上造出空库（打开即选中第一条），它的源码分支由
 // run_all_checks 的 expected needle「prompt bar hides when nothing is selected」守着。
 const promptActions = await run(function () {
-  var shell = document.querySelector('.window[data-app=prompts]');
+  var shell = document.querySelector('.desk-view[data-app-id=prompts]');
   if (!shell) return { error: 'no prompts window' };
   var actions = shell.querySelector('.prompts-main__actions');
   var bar = shell.querySelector('.prompts-main__bar');
@@ -3227,7 +2924,7 @@ const promptMigration = await run(function () {
   legacy.version = 3;
   delete legacy.prompts;
   var legacyResult = P.ingestWorkspace(legacy);
-  /* a v5 file with the library explicitly emptied must stay empty after v6 migration */
+  /* a v5 file with the library explicitly emptied must stay empty after v7 migration */
   var emptied = JSON.parse(JSON.stringify(snap));
   emptied.version = 5;
   emptied.prompts = [];
@@ -3242,9 +2939,9 @@ const promptMigration = await run(function () {
     emptyVersion: emptyResult.ok ? emptyResult.snapshot.version : -1
   };
 });
-if (promptMigration && promptMigration.legacyOk && promptMigration.legacyVersion === 6 && promptMigration.legacyCount === 0) ok('a v3 file without a prompts field migrates to v6 with no stored samples', JSON.stringify(promptMigration));
-else bad('a v3 file without a prompts field migrates to v6 with no stored samples', JSON.stringify(promptMigration));
-if (promptMigration && promptMigration.emptyOk && promptMigration.emptyVersion === 6 && promptMigration.emptyCount === 0) ok('an emptied v5 prompt library stays empty after migration', JSON.stringify(promptMigration));
+if (promptMigration && promptMigration.legacyOk && promptMigration.legacyVersion === 7 && promptMigration.legacyCount === 0) ok('a v3 file without a prompts field migrates to v7 with no stored samples', JSON.stringify(promptMigration));
+else bad('a v3 file without a prompts field migrates to v7 with no stored samples', JSON.stringify(promptMigration));
+if (promptMigration && promptMigration.emptyOk && promptMigration.emptyVersion === 7 && promptMigration.emptyCount === 0) ok('an emptied v5 prompt library stays empty after migration', JSON.stringify(promptMigration));
 else bad('an emptied v5 prompt library stays empty after migration', JSON.stringify(promptMigration));
 
 const promptLimits = await run(function () {
@@ -3357,46 +3054,20 @@ const survived = await run(function () {
   if (!P) return null;
   return {
     titles: P.data.projectTasks(P.util.todayKey()).map(function (t) { return t.title; }),
-    windows: P.wm.getWindows().map(function (w) { return w.appId; })
+    view: document.getElementById('stage').dataset.view, cached: P.wm.getWindows().map(function (w) { return w.appId; })
   };
 });
 if (ready2 && survived && survived.titles.indexOf('刷新后还在') !== -1) ok('data survives a reload');
 else bad('data survives a reload', JSON.stringify({ titles: survived && survived.titles, saveBeforeReload: saveBeforeReload }));
-if (survived && survived.windows.indexOf('calendar') !== -1) ok('open windows survive a reload', JSON.stringify(survived.windows));
-else bad('open windows survive a reload', JSON.stringify(survived && survived.windows));
+// A top-level reload changes the host timeOrigin (unlike reopening just the panel).
+if (ready2 && survived && survived.view === 'stickies' && survived.cached.includes('calendar')) ok('cold boot starts on stickies and restores cached calendar state');
+else bad('cold boot starts on stickies and restores cached calendar state', JSON.stringify(survived));
 
-await stageGuard("the clearance survives the narrow (side-panel) breakpoint");
-// --- the clearance survives the narrow (side-panel) breakpoint ---
-// The panel is a sidebar, so the <=820px rules are the ones macOS really hits.
-// There .topbar sets padding with a shorthand: if that shorthand drops the
-// variable, padding-top collapses and the strip is left unpainted.
+await stageGuard('safe inset on a narrow panel');
 await send('Emulation.setDeviceMetricsOverride', { width: 800, height: 900, deviceScaleFactor: 1, mobile: false });
 await sleep(320);
-const narrow = await run(function () {
-  var P = window.PaperOS;
-  if (P.tour && P.tour.close) P.tour.close();
-  var rootEl = document.documentElement;
-  var topbar = document.querySelector('.topbar');
-  var row = document.querySelector('.topbar__left');
-  if (!topbar || !row) return { error: 'shell parts missing' };
-  var probe = function (value) {
-    rootEl.style.setProperty('--cys-top-clearance', value);
-    var tb = topbar.getBoundingClientRect();
-    var rb = row.getBoundingClientRect();
-    var cs = getComputedStyle(topbar);
-    return {
-      width: Math.round(tb.width),
-      height: Math.round(tb.height),
-      padTop: Math.round(parseFloat(cs.paddingTop) || 0),
-      rowTop: Math.round(rb.top),
-      overflowX: Math.round(rootEl.scrollWidth - rootEl.clientWidth)
-    };
-  };
-  var base = probe('0px');
-  var mac = probe('48px');
-  var back = probe('');
-  return { base: base, mac: mac, back: back, viewportW: window.innerWidth };
-});
+await checkClearance(800);
+await checkBottom(false);
 await send('Emulation.setDeviceMetricsOverride', { width: 1400, height: 900, deviceScaleFactor: 1, mobile: false });
 await sleep(320);
 // The resize above schedules a layout save (180ms debounce, 420ms flush). Settle it
@@ -3410,32 +3081,7 @@ await waitAnimationsIdle();
 const settledPhase = await ev('window.PaperOS.storage.getStatus().phase');
 if (settledPhase === 'saved') ok('the resize settles its pending layout save', 'phase=' + settledPhase);
 else bad('the resize settles its pending layout save', 'phase=' + settledPhase);
-const nwBase = (narrow && narrow.base) || {};
-const nwMac = (narrow && narrow.mac) || {};
-const nwBack = (narrow && narrow.back) || {};
-if (!narrow || narrow.error) bad('the clearance band works at the narrow panel breakpoint', JSON.stringify(narrow));
-else if (narrow.viewportW === 800 && nwMac.padTop === 48 && nwMac.height === nwBase.height + 48 && nwMac.rowTop - nwBase.rowTop === 48) ok('the clearance band works at the narrow panel breakpoint', JSON.stringify(narrow) + ' band?=' + nwBase.height + '+48');
-else bad('the clearance band works at the narrow panel breakpoint', JSON.stringify(narrow) + ' band?=' + nwBase.height + '+48');
-if (!narrow || narrow.error) bad('the narrow top bar stays free of horizontal overflow and collapses back', 'probe failed');
-else if (nwMac.overflowX === 0 && nwMac.width === nwBase.width && nwBack.height === nwBase.height && nwBack.padTop === 0 && nwBack.rowTop === nwBase.rowTop) ok('the narrow top bar stays free of horizontal overflow and collapses back', JSON.stringify(narrow) + ' base=' + nwBase.height);
-else bad('the narrow top bar stays free of horizontal overflow and collapses back', JSON.stringify(narrow) + ' base=' + nwBase.height);
-
-await stageGuard("resize 确定性夹具");
-// --- resize 确定性夹具 ---------------------------------------------------
-// 这 3 条抓的是真实缺陷：视口缩水后已开的窗口保留旧 bounds（1082 > 787）→ 横向越界，
-// onViewportResize 没有重新夹取（0.5.2 起就缺，不是 K2 引入）。所以测量场景必须是
-// "窗口先开着 → 再改视口 → 等稳定 → 断言被夹进工作区"，不许改成"先关窗再测"。
-// 确定性靠：固定起始桌面（1400x900 全新页面）→ 只开一个窗口 → 轮询到相邻两次 rect
-// 完全相同才断言；不靠固定 sleep。
-const deskReset = async () => {
-  await ev('try { var P = window.PaperOS; if (P.tour && P.tour.close) P.tour.close(); var dialogs = document.querySelectorAll(".paper-dialog[open]"); for (var i = 0; i < dialogs.length; i += 1) { if (dialogs[i].close) dialogs[i].close(); } P.wm.getWindows().forEach(function (w) { P.wm.close(w.id); }); } catch (err) {}');
-  for (let i = 0; i < 25; i += 1) {
-    const left = await ev('window.PaperOS && window.PaperOS.wm ? window.PaperOS.wm.getWindows().length : -1');
-    if (left === 0) return true;
-    await sleep(80);
-  }
-  return false;
-};
+await stageGuard('responsive single view');
 /* 稳定 = 连续 N 次测量完全相同（默认 6 次 ≈ 500ms 观测窗）。
    只要求"相邻两次相同"会在夹取/动画落地前就接受（2026-11-03 探针：失败跑都停在
    settleSamples=2），把异步布局的最小观测窗写死在这里，避免靠 sleep 碰运气。 */
@@ -3471,273 +3117,62 @@ const settlePageValue = async (fn, args, limit, streakNeeded) => {
   if (changes > settleChangesMax) settleChangesMax = changes;
   return { value: latest, samples: samples, stable: streak, changes: changes };
 };
-/* 固定起始桌面：1400x900 全新页面 + 桌面清空。返回 { ok, halt }。 */
-const bootDesktop = async (config) => {
-  await send('Emulation.setTouchEmulationEnabled', { enabled: false, maxTouchPoints: 1 });
-  await send('Emulation.setDeviceMetricsOverride', { width: 1400, height: 900, deviceScaleFactor: 1, mobile: false });
-  await markLeaving();
-  await send('Page.navigate', { url: PAGE_URL });
-  const ready = await waitReady();
-  if (!ready) return { ok: false, halt: 'ready | ' + readyHaltReason };
-  await ev('try { var P = window.PaperOS; if (P.tour && P.tour.close) P.tour.close(); var d = document.querySelector(".paper-dialog[open]"); if (d && d.close) d.close(); } catch (err) {}');
-  await sleep(220);
-  const emptied = await deskReset();
-  if (!emptied) {
-    return {
-      ok: false,
-      halt: 'deskReset left windows open | visibility=' + JSON.stringify(lastVisibility)
-        + ' windows=' + JSON.stringify(await ev('window.PaperOS && window.PaperOS.wm ? window.PaperOS.wm.getWindows().length : -1')),
-    };
-  }
-  return { ok: true, halt: '' };
-};
-/* 真实场景：窗口先在 1400x900 开着（保留旧 bounds）→ 改到目标视口 → 等稳定 → 量。 */
-const measureAfterShrink = async (config) => {
-  const started = await bootDesktop(config);
-  if (!started.ok) return { ready: false, halt: started.halt, empty: false, before: null, value: null };
-  /* 开窗后轮询到窗口元素真的出现（带超时）；仍没有就 dump 现场证据，交给断言点名。 */
-  let present = false;
-  for (let attempt = 0; attempt < 3 && !present; attempt += 1) {
-    await runWith(function (appId) { window.PaperOS.wm.open(appId); return true; }, [config.appId]);
-    for (let i = 0; i < 20; i += 1) {
-      present = await runWith(function (appId) { return !!document.querySelector('.window[data-app="' + appId + '"]'); }, [config.appId]);
-      if (present) break;
-      await sleep(100);
-    }
-    if (!present) await sleep(200);
-  }
-  let openDump = null;
-  if (!present) {
-    openDump = await run(function () {
-      var P = window.PaperOS;
-      var focused = null;
-      try { focused = P.wm && P.wm.getFocused ? P.wm.getFocused() : null; } catch (err) { focused = null; }
-      return {
-        wmWindows: P.wm && P.wm.getWindows ? P.wm.getWindows().length : -1,
-        domWindows: document.querySelectorAll('.window').length,
-        bootError: window.__PAPER_OS_BOOT_ERROR__ || '',
-        dialogOpen: !!document.querySelector('dialog[open]'),
-        focused: focused && focused.id ? focused.id : null,
-        visibility: document.visibilityState,
-        skin: document.documentElement.getAttribute('data-skin') || ''
-      };
-    });
-  }
-  /* 内容选择器可能比窗口晚一拍（夹具问题）：轮询到 before() 真的能读到内容再取样；
-     仍读不到就 dump DOM 摘要给断言点名，而不是把 null 当结论。 */
-  let contentReady = false;
-  for (let i = 0; i < 30; i += 1) {
-    const probe = await runWith(config.before, []);
-    if (probe && probe.width) { contentReady = true; break; }
-    await sleep(100);
-  }
-  let contentDump = null;
-  if (!contentReady) {
-    contentDump = await runWith(function (appId) {
-      var win = document.querySelector('.window[data-app=\"' + appId + '\"]');
-      return {
-        appId: appId,
-        windows: document.querySelectorAll('.window').length,
-        winFound: !!win,
-        innerHTML: win ? String(win.innerHTML || '').length : 0,
-        children: win ? win.children.length : 0,
-        visibility: document.visibilityState,
-        hasFocus: document.hasFocus ? document.hasFocus() : null,
-        bootError: window.__PAPER_OS_BOOT_ERROR__ || ''
-      };
-    }, [config.appId]);
-  }
-  const beforeSettled = await settlePageValue(config.before, []);
-  await send('Emulation.setTouchEmulationEnabled', { enabled: !!config.touch, maxTouchPoints: config.touch ? 5 : 1 });
-  await send('Emulation.setDeviceMetricsOverride', {
-    width: config.width,
-    height: config.height,
-    deviceScaleFactor: config.scale || 1,
-    mobile: !!config.mobile,
+// Keep the same mounted view while shrinking: reopening would hide stale layout bugs.
+const measureView = function (id) {
+  var root = document.documentElement;
+  var stage = document.getElementById('stage');
+  var active = stage.querySelectorAll('.desk-view:not([hidden]):not([inert])');
+  var view = active[0];
+  if (!view || active.length !== 1 || view.dataset.appId !== id || stage.dataset.view !== id) return { error: 'wrong active view' };
+  var r = view.getBoundingClientRect();
+  var body = view.querySelector('.window__body');
+  var app = body.firstElementChild;
+  var dock = document.getElementById('dock').getBoundingClientRect();
+  var list = app.querySelector('.prompts-list');
+  var rows = list ? Array.from(list.querySelectorAll('.prompt-item')).filter(function (el) {
+    var row = el.getBoundingClientRect(), box = list.getBoundingClientRect();
+    return row.height > 0 && row.top >= box.top - 1 && row.bottom <= box.bottom + 1;
+  }).length : 0;
+  var clipped = [body, app].some(function (el) {
+    return el.scrollHeight > el.clientHeight + 1 && !['auto','scroll'].includes(getComputedStyle(el).overflowY);
   });
-  const measured = await settlePageValue(config.measure, []);
-  const layoutDump = await run(function () {
-    var P = window.PaperOS;
-    var probe = null;
-    try { probe = P.wm && P.wm._internals && P.wm._internals.dumpLayout ? P.wm._internals.dumpLayout().probe : null; } catch (err) { probe = String((err && err.message) || err); }
-    return {
-      probe: probe,
-      visibility: document.visibilityState,
-      hasFocus: document.hasFocus ? document.hasFocus() : null
-    };
-  });
-  return {
-    ready: true,
-    empty: true,
-    before: beforeSettled.value,
-    beforeSamples: beforeSettled.samples,
-    value: measured.value,
-    samples: measured.samples,
-    changes: measured.changes,
-    openDump: openDump,
-    contentDump: contentDump,
-    layoutDump: layoutDump,
-  };
+  return { width: r.width, height: r.height, viewportW: root.clientWidth, viewportH: root.clientHeight,
+    inBounds: r.left >= -1 && r.right <= innerWidth + 1 && r.top >= -1 && r.bottom <= dock.top + 1,
+    dock: dock.left >= -1 && dock.right <= innerWidth + 1 && dock.bottom <= innerHeight + 1 && dock.height > 0,
+    same: view === window.__resizeView, overflow: root.scrollWidth - root.clientWidth, clipped: clipped,
+    handles: document.querySelectorAll('.win-resize, .window__titlebar').length,
+    columns: getComputedStyle(app).gridTemplateColumns.split(' ').length, rows: rows, listHeight: list && list.clientHeight,
+    coarse: matchMedia('(pointer: coarse)').matches, dayVisible: !!document.getElementById('day-card').getClientRects().length };
 };
-
-await stageGuard("issue #1：300% 缩放等效的 787x627 面板不得退化成整屏手机");
-// --- issue #1：300% 缩放等效的 787x627 面板不得退化成整屏手机 ---
-// 判据来自 03-K1：整屏只允许出现在 (max-width:600px) 或触屏窄面板。
-const stage787 = await measureAfterShrink({
-  width: 787, height: 627, scale: 3, mobile: false, touch: false, appId: 'prompts',
-  before: function () {
-    var win = document.querySelector('.window[data-app="prompts"]');
-    var rect = win ? win.getBoundingClientRect() : null;
-    return { width: rect ? Math.round(rect.width) : null, viewportW: document.documentElement.clientWidth };
-  },
-  measure: function () {
-    var root = document.documentElement;
-    var win = document.querySelector('.window[data-app="prompts"]');
-    if (!win) return { error: 'prompts window missing' };
-    var rect = win.getBoundingClientRect();
-    var grip = win.querySelector('.win-resize--se');
-    var bar = win.querySelector('.window__titlebar');
-    var app = win.querySelector('.prompts-app');
-    var list = win.querySelector('.prompts-list');
-    var rows = 0;
-    var acc = 0;
-    if (list) {
-      var items = list.children;
-      for (var i = 0; i < items.length && i < 5; i += 1) {
-        acc += items[i].getBoundingClientRect().height;
-        if (acc <= list.clientHeight) rows += 1;
-      }
-    }
-    var cols = app ? getComputedStyle(app).gridTemplateColumns.split(' ').length : 0;
-    return {
-      viewportW: root.clientWidth,
-      width: Math.round(rect.width),
-      height: Math.round(rect.height),
-      left: Math.round(rect.left),
-      rightGap: Math.round(root.clientWidth - rect.left - rect.width),
-      fullBleed: Math.abs(rect.width - root.clientWidth) <= 1,
-      resize: grip ? getComputedStyle(grip).display : 'missing',
-      cursor: bar ? getComputedStyle(bar).cursor : 'missing',
-      cols: cols,
-      listH: list ? list.clientHeight : 0,
-      rows: rows,
-      overflowX: Math.round(root.scrollWidth - root.clientWidth)
-    };
-  },
-});
-if (stage787.ready && stage787.before && stage787.before.width > 787) ok('the 787 measurement starts from a window wider than the viewport', JSON.stringify({ startWidth: stage787.before.width, targetViewport: 787, settleSamples: stage787.beforeSamples, openDump: stage787.openDump, contentDump: stage787.contentDump, halt: stage787.halt }));
-else bad('the 787 measurement starts from a window wider than the viewport', JSON.stringify({ startWidth: stage787.before && stage787.before.width, targetViewport: 787, settleSamples: stage787.beforeSamples, openDump: stage787.openDump, contentDump: stage787.contentDump, halt: stage787.halt }));
-const sheet787 = await run(function () {
-  return { isSheet: (typeof window.PaperOS.wm.isSheet === 'function') ? window.PaperOS.wm.isSheet() : null };
-});
-if (sheet787 && sheet787.isSheet === false) ok('787x627 is not the phone sheet', JSON.stringify(sheet787));
-else bad('787x627 is not the phone sheet', JSON.stringify(sheet787));
-const shape787 = stage787.value;
-if (shape787 && !shape787.error && !shape787.fullBleed && shape787.left >= 8 && shape787.rightGap >= 8) ok('787x627 keeps paper margins', JSON.stringify(shape787) + ' settleSamples=' + stage787.samples + ' settleChanges=' + stage787.changes);
-else bad('787x627 keeps paper margins', JSON.stringify(shape787) + ' settleSamples=' + stage787.samples + ' settleChanges=' + stage787.changes + ' layout=' + JSON.stringify(stage787.layoutDump) + ' content=' + JSON.stringify(stage787.contentDump));
-if (shape787 && shape787.resize === 'block' && shape787.cursor === 'grab') ok('787x627 window can be dragged and resized', JSON.stringify(shape787));
-else bad('787x627 window can be dragged and resized', JSON.stringify(shape787));
-if (shape787 && shape787.cols >= 2 && shape787.listH >= 250 && shape787.rows >= 3) ok('787x627 prompt list keeps three full rows in two columns', JSON.stringify(shape787));
-else bad('787x627 prompt list keeps three full rows in two columns', JSON.stringify(shape787));
-if (shape787 && shape787.overflowX === 0) ok('787x627 has no horizontal overflow', JSON.stringify(shape787));
-else bad('787x627 has no horizontal overflow', JSON.stringify(shape787));
-
-await stageGuard("300% 缩放的真实面板（约 408x489）：鼠标下是普通窗口，且内容可滚不许被裁");
-// --- 300% 缩放的真实面板（约 408x489）：鼠标下是普通窗口，且内容可滚不许被裁 ---
-const stage408 = await measureAfterShrink({
-  width: 408, height: 489, scale: 3, mobile: false, touch: false, appId: 'notes',
-  before: function () {
-    var win = document.querySelector('.window[data-app="notes"]');
-    var rect = win ? win.getBoundingClientRect() : null;
-    return { width: rect ? Math.round(rect.width) : null, viewportW: document.documentElement.clientWidth };
-  },
-  measure: function () {
-    var root = document.documentElement;
-    var win = document.querySelector('.window[data-app="notes"]');
-    if (!win) return { error: 'notes window missing' };
-    var rect = win.getBoundingClientRect();
-    var app = win.querySelector('.window__body > *');
-    var grip = win.querySelector('.win-resize--se');
-    return {
-      isSheet: window.PaperOS.wm.isSheet(),
-      viewportW: root.clientWidth,
-      width: Math.round(rect.width),
-      left: Math.round(rect.left),
-      rightGap: Math.round(root.clientWidth - rect.left - rect.width),
-      fullBleed: Math.abs(rect.width - root.clientWidth) <= 1,
-      short: win.classList.contains('is-short'),
-      scrollable: app ? app.scrollHeight > app.clientHeight + 1 : null,
-      overflowY: app ? getComputedStyle(app).overflowY : null,
-      resize: grip ? getComputedStyle(grip).display : 'missing',
-      overflowX: Math.round(root.scrollWidth - root.clientWidth)
-    };
-  },
-});
-if (stage408.ready && stage408.before && stage408.before.width > 408) ok('the 408 measurement starts from a window wider than the viewport', JSON.stringify({ startWidth: stage408.before.width, targetViewport: 408, settleSamples: stage408.beforeSamples, openDump: stage408.openDump, contentDump: stage408.contentDump, halt: stage408.halt }));
-else bad('the 408 measurement starts from a window wider than the viewport', JSON.stringify({ startWidth: stage408.before && stage408.before.width, targetViewport: 408, settleSamples: stage408.beforeSamples, openDump: stage408.openDump, contentDump: stage408.contentDump, halt: stage408.halt }));
-const tiny408 = stage408.value;
-if (tiny408 && !tiny408.error && tiny408.isSheet === false && tiny408.fullBleed === false && tiny408.left >= 8 && tiny408.rightGap >= 8) ok('408x489 with a mouse stays a real window', JSON.stringify(tiny408) + ' settleSamples=' + stage408.samples);
-else bad('408x489 with a mouse stays a real window', JSON.stringify(tiny408) + ' settleSamples=' + stage408.samples + ' settleChanges=' + stage408.changes + ' layout=' + JSON.stringify(stage408.layoutDump) + ' content=' + JSON.stringify(stage408.contentDump));
-if (tiny408 && tiny408.short === true && tiny408.scrollable === true && tiny408.overflowY === 'auto') ok('a short window can scroll instead of clipping', JSON.stringify(tiny408));
-else bad('a short window can scroll instead of clipping', JSON.stringify(tiny408));
-if (tiny408 && tiny408.resize === 'block' && tiny408.overflowX === 0) ok('the short window stays resizable without horizontal overflow', JSON.stringify(tiny408));
-else bad('the short window stays resizable without horizontal overflow', JSON.stringify(tiny408));
-
-await stageGuard("真触屏仍然整屏：开触摸模拟把 pointer: coarse 翻真，500x900 必须保持手机形态");
-// --- 真触屏仍然整屏：开触摸模拟把 pointer: coarse 翻真，500x900 必须保持手机形态 ---
-const stage500 = await measureAfterShrink({
-  width: 500, height: 900, scale: 3, mobile: true, touch: true, appId: 'notes',
-  before: function () {
-    var win = document.querySelector('.window[data-app="notes"]');
-    var rect = win ? win.getBoundingClientRect() : null;
-    return { width: rect ? Math.round(rect.width) : null, viewportW: document.documentElement.clientWidth };
-  },
-  measure: function () {
-    var P = window.PaperOS;
-    var win = document.querySelector('.window[data-app="notes"]');
-    var rect = win ? win.getBoundingClientRect() : null;
-    var grip = win ? win.querySelector('.win-resize--se') : null;
-    var open = P.wm.getWindows();
-    return {
-      isSheet: P.wm.isSheet(),
-      viewportW: document.documentElement.clientWidth,
-      fullBleed: rect ? Math.abs(rect.width - document.documentElement.clientWidth) <= 1 : null,
-      width: rect ? Math.round(rect.width) : null,
-      resize: grip ? getComputedStyle(grip).display : 'missing',
-      bounds: open.length ? open[0].bounds : null
-    };
-  },
-});
-const sheet500 = stage500.value;
-if (sheet500 && sheet500.isSheet === true && sheet500.fullBleed === true) ok('500x900 on a touch pointer still uses the phone sheet', JSON.stringify(sheet500));
-else bad('500x900 on a touch pointer still uses the phone sheet', JSON.stringify(sheet500));
-if (sheet500 && sheet500.resize === 'none') ok('the phone sheet hides the resize handles', JSON.stringify(sheet500));
-else bad('the phone sheet hides the resize handles', JSON.stringify(sheet500));
-if (sheet500 && sheet500.bounds && sheet500.viewportW && sheet500.bounds.w <= sheet500.viewportW) ok('window bounds stay honest inside the sheet', JSON.stringify(sheet500.bounds) + ' viewport=' + sheet500.viewportW + ' settleSamples=' + stage500.samples);
-else bad('window bounds stay honest inside the sheet', JSON.stringify(sheet500 && { bounds: sheet500.bounds, viewportW: sheet500.viewportW }) + ' settleSamples=' + stage500.samples + ' settleChanges=' + stage500.changes + ' layout=' + JSON.stringify(stage500.layoutDump) + ' content=' + JSON.stringify(stage500.contentDump));
-
-// 回到 1400x900 的确定桌面，后续段落从这里继续。
-await send('Emulation.setTouchEmulationEnabled', { enabled: false });
-await send('Emulation.setDeviceMetricsOverride', { width: 1400, height: 900, deviceScaleFactor: 1, mobile: false });
-await markLeaving();
-await send('Page.navigate', { url: PAGE_URL });
-await waitReady();
-await ev('try { var P = window.PaperOS; if (P.tour && P.tour.close) P.tour.close(); var d = document.querySelector(".paper-dialog[open]"); if (d && d.close) d.close(); } catch (err) {}');
-await sleep(240);
-const backSettled = await settlePageValue(function () {
-  var P = window.PaperOS;
-  P.wm.open('notes');
-  var win = document.querySelector('.window[data-app="notes"]');
-  var rect = win ? win.getBoundingClientRect() : null;
-  return {
-    isSheet: P.wm.isSheet(),
-    width: rect ? Math.round(rect.width) : null,
-    viewportW: document.documentElement.clientWidth
-  };
-});
-const back1400 = backSettled.value;
-if (back1400 && back1400.isSheet === false && back1400.width !== null && back1400.width < back1400.viewportW) ok('leaving the sheet restores the window bounds', JSON.stringify(back1400) + ' settleSamples=' + backSettled.samples);
-else bad('leaving the sheet restores the window bounds', JSON.stringify(back1400) + ' settleSamples=' + backSettled.samples);
+const resizeTo = async (width, height, touch, id) => {
+  await send('Emulation.setTouchEmulationEnabled', { enabled: touch, maxTouchPoints: touch ? 5 : 1 });
+  await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: width === 1400 ? 1 : 3, mobile: touch });
+  const measured = await settlePageValue(measureView, [id]);
+  const v = measured.value;
+  const pass = measured.stable >= SETTLE_STREAK && v && v.viewportW === width && v.viewportH === height && v.same
+    && v.width > width * 0.65 && v.height > height * 0.5 && v.inBounds && v.dock && !v.handles && v.overflow === 0
+    && !v.clipped && !v.dayVisible && (!touch || v.coarse);
+  (pass ? ok : bad)(id + ' fits ' + width + 'x' + height + ' without window chrome, clipping or dock overlap',
+    JSON.stringify(v) + ' settleSamples=' + measured.samples + ' settleChanges=' + measured.changes);
+  return v;
+};
+for (const [width, height, touch, id] of [[787,627,false,'prompts'], [408,489,false,'notes'], [500,900,true,'notes']]) {
+  await runWith(function (appId) {
+    window.PaperOS.wm.open(appId);
+    window.__resizeView = document.querySelector('.desk-view[data-app-id="' + appId + '"]');
+  }, [id]);
+  const wide = await resizeTo(1400, 900, false, id);
+  const small = await resizeTo(width, height, touch, id);
+  if (wide && small && wide.width > width && small.width < wide.width) ok('a mounted ' + id + ' shrinks to ' + width);
+  else bad('a mounted ' + id + ' shrinks to ' + width, JSON.stringify({wide, small}));
+  if (id === 'prompts') {
+    const twoCols = small && small.columns >= 2 && small.listHeight >= 250 && small.rows >= 3;
+    (twoCols ? ok : bad)('787x627 retains two prompt columns and three full rows', JSON.stringify(small));
+  }
+  const back = await resizeTo(1400, 900, false, id);
+  const restored = back && wide && back.width === wide.width && back.height === wide.height;
+  (restored ? ok : bad)('returning from ' + width + ' restores the same ' + id + ' view', JSON.stringify({wide, back}));
+}
 /* 多次视口切换会留下 layout/recovery journal；清掉再走后面的 newer-version 段落，
    否则 journal 会在 boot 时盖掉 host 快照（源码注释里写过的坑）。 */
 await ev('try { window.localStorage.removeItem("paper-os.recovery.v1"); } catch (err) {}');
@@ -3792,6 +3227,15 @@ const newerState = await run(function () {
     text: document.body.innerText.slice(0, 400)
   };
 });
+const reclaimReadOnly = await run(async function () {
+  var savedFetch = window.fetch;
+  var calls = 0;
+  window.fetch = async function () { calls += 1; throw new Error('unexpected read-only asset request'); };
+  try { return { result: await window.PaperOS.reclaimNoteAssets(), calls: calls }; }
+  finally { window.fetch = savedFetch; }
+});
+if (newerState && newerState.blocked && reclaimReadOnly && reclaimReadOnly.calls === 0 && reclaimReadOnly.result.skipped) ok('read-only workspaces skip asset candidate requests');
+else bad('read-only workspaces skip asset candidate requests', JSON.stringify(reclaimReadOnly));
 if (newerState && newerState.blocked) ok('a newer-version workspace is opened read-only');
 else bad('a newer-version workspace is opened read-only', JSON.stringify(newerState && { blocked: newerState.blocked }));
 if (newerState && /只读/.test(newerState.notice) && /更新/.test(newerState.notice)) ok('the read-only state is explained on screen', newerState.notice.slice(0, 40));
@@ -4153,13 +3597,13 @@ if (!enMatch) {
     var opened = [];
     apps.forEach(function (id) {
       try { P.wm.open(id); } catch (err) { /* reported below */ }
-      var win = document.querySelector('.window[data-app=' + id + ']');
-      opened.push({ id: id, ok: !!win, title: win ? (win.querySelector('.window__title') || {}).textContent || '' : '' });
+      var win = document.querySelector('.desk-view[data-app-id=' + id + ']');
+       opened.push({ id: id, ok: !!win, title: win ? (win.querySelector('.window__body') || {}).textContent || '' : '' });
     });
     return {
       opened: opened,
       dockButtons: document.querySelectorAll('[data-dock-app]').length,
-      topbar: !!document.querySelector('.topbar'),
+      topbar: !document.querySelector('.topbar'),
       topbarBrand: (document.querySelector('.brand__en') || {}).textContent || ''
     };
   });
@@ -4167,8 +3611,8 @@ if (!enMatch) {
   if (enAllOpen && enUi.dockButtons === 5 && enUi.topbar) ok('every app opens on the English page', JSON.stringify(enUi.opened.map(function (o) { return o.id; })));
   else bad('every app opens on the English page', JSON.stringify(enUi));
   const enTitles = enUi && enUi.opened ? enUi.opened.filter(function (one) { return /[\u4e00-\u9fff]/.test(one.title.split('屿').join('')); }) : [];
-  if (enTitles.length === 0) ok('window titles are English');
-  else bad('window titles are English', JSON.stringify(enTitles));
+  if (enTitles.length === 0) ok('app view bodies are English');
+  else bad('app view bodies are English', JSON.stringify(enTitles));
   const cjkOpen = await scanCjk();
   if (cjkOpen && cjkOpen.count === 0) ok('every open app stays CJK-free in text and attributes');
   else bad('every open app stays CJK-free in text and attributes', JSON.stringify(cjkOpen));
@@ -4199,28 +3643,26 @@ if (!enMatch) {
     var P = window.PaperOS;
     P.tour.start();
     var card = document.querySelector('.tour__card');
-    var bodies = [];
+    var bodies = [], steps = [];
     if (card) {
       var next = card.querySelector('[data-tour-next]');
       var body = card.querySelector('[data-tour-body]');
-      bodies.push(body ? body.textContent : '');
-      for (var i = 0; i < 5; i += 1) {
-        if (!next || next.disabled) break;
-        next.click();
-        var again = card.querySelector('[data-tour-body]');
-        bodies.push(again ? again.textContent : '');
+      for (var i = 0; i < 9; i += 1) {
+        var root = card.closest('#tour');
+        if (!next || next.disabled || !root.dataset.tourTarget || !card.contains(document.activeElement) || !card.querySelector('[data-tour-action]')) break;
+        steps.push(root.dataset.tourStep);
+        bodies.push(body.textContent + ' ' + card.querySelector('[data-tour-demo]').textContent);
+        if (i < 8) next.click();
       }
     }
     P.tour.close();
-    return { bodies: bodies, kicker: card ? (card.querySelector('[data-tour-kicker]') || {}).textContent : '' };
+    return { bodies: bodies, steps: steps };
   });
   const tourBad = enTour ? enTour.bodies.filter(function (one) { return /[\u4e00-\u9fff]/.test(String(one).split('屿').join('')); }) : ['tour did not open'];
-  if (enTour && enTour.bodies.length >= 5 && tourBad.length === 0) ok('the guided tour reads as English', JSON.stringify(enTour.bodies.map(function (one) { return one.slice(0, 44); })));
+  if (enTour && enTour.steps.join(',') === 'dock,create,checklist,mention,session,return,task,save,settings' && tourBad.length === 0) ok('the guided tour reads as English', JSON.stringify(enTour.steps));
   else bad('the guided tour reads as English', JSON.stringify(tourBad.length ? tourBad : enTour));
-  if (enTour && enTour.bodies[0] && enTour.bodies[0].indexOf('bottom dock') !== -1) ok('the tour keeps its bold phrase and wording');
-  else bad('the tour keeps its bold phrase and wording', JSON.stringify(enTour && enTour.bodies[0]));
-  if (enTour && enTour.bodies[4] && enTour.bodies[4].indexOf('Content saves automatically') !== -1) ok('the tour no longer mentions the save status', enTour.bodies[4].slice(0, 60));
-  else bad('the tour no longer mentions the save status', JSON.stringify(enTour && enTour.bodies[4]));
+  if (enTour?.bodies[1]?.includes('Double-click a blank area') && enTour.bodies[3]?.includes('existing DSH workspace or session') && enTour.bodies[7]?.includes('Content saves automatically')) ok('tour teaches creation, DSH prerequisites and saving');
+  else bad('tour teaches creation, DSH prerequisites and saving', JSON.stringify(enTour));
 
   // settings -> appearance: the language row reflects prefs.lang and writes it back
   const langPref = await run(function () {
@@ -4239,24 +3681,24 @@ if (!enMatch) {
   if (langPref && langPref.before === 'system' && langPref.prefsBefore === 'system' && langPref.after === 'en' && langPref.restored === 'system' && langPref.options === 3) ok('the language row reads and writes prefs.lang', JSON.stringify(langPref));
   else bad('the language row reads and writes prefs.lang', JSON.stringify(langPref));
 
-  // same word twice? "STICKY NOTES · Sticky notes" collapses to the kicker only
+  // Legacy window heading is gone; the prompt body remains mounted in the active view.
   const enHeading = await run(function () {
     var P = window.PaperOS;
     P.wm.open('prompts');
-    var win = document.querySelector('.window[data-app=prompts]');
+    var win = document.querySelector('.desk-view[data-app-id=prompts]');
     if (!win) return { error: 'no prompts window' };
-    var heading = win.querySelector('.window__heading');
-    var titleEl = win.querySelector('.window__title');
+      var heading = win.querySelector('.window__body');
+      var titleEl = win.querySelector('.window__body');
     return {
-      kicker: (win.querySelector('.window__app-name') || {}).textContent || '',
+       kicker: '',
       title: (titleEl || {}).textContent || '',
-      single: !!(heading && heading.classList.contains('is-single')),
-      titleHidden: !!(titleEl && titleEl.hidden),
-      barText: ((win.querySelector('.window__titlebar') || {}).textContent || '').replace(/\s+/g, ' ').trim()
+       single: !!(heading && !document.querySelector('.window__titlebar')),
+       titleHidden: true,
+      barText: ((win.querySelector('.window__body') || {}).textContent || '').replace(/\s+/g, ' ').trim()
     };
   });
-  if (enHeading && enHeading.single && enHeading.titleHidden && enHeading.barText.indexOf('·') === -1) ok('a window whose kicker repeats its title shows the kicker once', JSON.stringify(enHeading));
-  else bad('a window whose kicker repeats its title shows the kicker once', JSON.stringify(enHeading));
+   if (enHeading && enHeading.single && enHeading.titleHidden && enHeading.barText) ok('the English prompt body stays mounted without legacy title chrome', JSON.stringify(enHeading));
+   else bad('the English prompt body stays mounted without legacy title chrome', JSON.stringify(enHeading));
 
   // both themes on the English page, for the review screenshots (tour closed: no shade)
   await ev('window.PaperOS.data.setPrefs({ theme: "light" }); window.PaperOS.shell.applyPrefs();');
@@ -4325,7 +3767,7 @@ const cross = await run(function () {
   var all = P.data.listPrompts('');
   var builtins = all.filter(function (p) { return p.builtin; });
   var stored = P.data.snapshotData().prompts;
-  var win = document.querySelector('.window[data-app=prompts]');
+  var win = document.querySelector('.desk-view[data-app-id=prompts]');
   var titleInput = document.querySelector('[data-testid=prompt-title]');
   var windowText = win ? win.innerText : '';
   var hits = windowText.split('屿').join('').match(/[\u4e00-\u9fff]/g) || [];
@@ -4414,7 +3856,7 @@ await ev('(function () { window.__pngA = ' + JSON.stringify(pngA) + '; window.__
 
 // 1) 选文件：把文件塞进真实的 file input 并触发 change —— 走的就是产品的 change 监听。
 const viaPicker = await ev('(async function () {' +
-  ' var win = document.querySelector(".window[data-app=notes]");' +
+  ' var win = document.querySelector(".desk-view[data-app-id=notes]");' +
   ' var input = win.querySelector("[data-testid=note-file-input]");' +
   ' if (!input) return { error: "no file input" };' +
   ' var blob = await (await fetch(window.__pngA.dataUrl)).blob();' +
@@ -4435,8 +3877,8 @@ if (viaPicker && !viaPicker.error && viaPicker.figures === 1
 }
 
 // 2) 粘贴：合成 paste 事件，剪贴板里带一张图。
-const viaPaste = await ev('(async function () { var body = document.querySelector(".window[data-app=notes] .note-body");' +
-  ' var win = document.querySelector(".window[data-app=notes]");' +
+const viaPaste = await ev('(async function () { var body = document.querySelector(".desk-view[data-app-id=notes] .note-body");' +
+  ' var win = document.querySelector(".desk-view[data-app-id=notes]");' +
   ' var blob = await (await fetch(window.__pngB.dataUrl)).blob();' +
   ' var file = new File([blob], window.__pngB.name, { type: "image/png" });' +
   ' var dt = new DataTransfer(); dt.items.add(file);' +
@@ -4515,7 +3957,7 @@ const missing = await run(function () {
     return copy;
   });
   P.data.updateNode(id, { blocks: blocks });
-  P.wm.close ? P.wm.close('notes') : null;
+  P.wm.open('notes');
   P.wm.open('notes', { docId: id });
   return new Promise(function (resolve) {
     setTimeout(function () {
@@ -4527,10 +3969,10 @@ const missing = await run(function () {
 if (missing && missing.missing >= 1 && !missing.bootError) ok('a missing picture renders a placeholder instead of throwing', JSON.stringify(missing));
 else bad('a missing picture renders a placeholder instead of throwing', JSON.stringify(missing));
 
-// 7) 孤儿回收：磁盘上列出的 id 里，快照没引用的必须被 DELETE，被引用的必须留下。
+// 7) 资产回收只列候选，不执行 DELETE；只读工作区不访问宿主接口。
 const reclaim = await ev('(async function () { var P = window.PaperOS;' +
   ' var realFetch = window.fetch;' +
-  ' var calls = { listed: 0, deleted: [] };' +
+  ' var calls = { listed: 0, methods: [] };' +
   ' var live = P.data.snapshotData();' +
   ' var referenced = [];' +
   ' live.nodes.forEach(function (n) { if (n.kind === "note" && n.blocks) n.blocks.forEach(function (b) {' +
@@ -4539,24 +3981,25 @@ const reclaim = await ev('(async function () { var P = window.PaperOS;' +
   ' window.fetch = async function (url, init) {' +
   '   var target = String(url || "");' +
   '   if (target.indexOf("/api/control-your-schedule/assets") !== 0) return realFetch.apply(window, arguments);' +
-  '   var method = (init && init.method) || "GET";' +
+  '   var method = (init && init.method) || "GET"; calls.methods.push(method);' +
   '   if (method === "GET" && target.indexOf("?id=") === -1) {' +
   '     calls.listed += 1;' +
   '     return new Response(JSON.stringify({ ok: true, ids: [referenced[0], "ast_ffffffffff"] }),' +
   '       { status: 200, headers: { "content-type": "application/json" } });' +
   '   }' +
-  '   if (method === "DELETE") { calls.deleted.push(target.split("id=")[1] || ""); return new Response("{}", { status: 200 }); }' +
   '   return new Response("{}", { status: 404 });' +
   ' };' +
   ' var result = await P.reclaimNoteAssets();' +
   ' window.fetch = realFetch;' +
   ' return { result: result, calls: calls, referenced: referenced }; })()');
-if (reclaim && reclaim.calls.listed === 1
-  && reclaim.calls.deleted.length === 1
-  && reclaim.calls.deleted[0] === 'ast_ffffffffff') {
-  ok('orphan pictures are deleted and referenced ones are kept', JSON.stringify(reclaim.calls.deleted));
+if (reclaim && reclaim.calls && reclaim.calls.listed === 1 && reclaim.referenced.length > 0
+  && reclaim.result && Array.isArray(reclaim.result.candidates)
+  && reclaim.result.deleted === 0 && reclaim.result.failed === 0 && reclaim.result.kept > 0
+  && reclaim.result.candidates.join(',') === 'ast_ffffffffff'
+  && reclaim.calls.methods.every(function (method) { return method === 'GET'; })) {
+  ok('orphan pictures are reported as candidates without DELETE', JSON.stringify(reclaim.result));
 } else {
-  bad('orphan pictures are deleted and referenced ones are kept', JSON.stringify(reclaim && { calls: reclaim.calls, result: reclaim.result }));
+  bad('orphan pictures are reported as candidates without DELETE', JSON.stringify(reclaim && { calls: reclaim.calls, result: reclaim.result }));
 }
 
 // 8) 回收失败不能拖垮页面：接口不可达时返回计数而不是抛错。

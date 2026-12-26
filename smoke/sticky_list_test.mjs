@@ -61,6 +61,10 @@ for (const name of ['stickyMode', 'clampStickyText', 'parseStickyList', 'seriali
   if (typeof P[name] === 'function') ok('P.' + name + ' exists');
   else bad('P.' + name + ' exists', 'missing');
 }
+for (const name of ['normalizeStickyItems', 'stickyDisplayText', 'stickyPlainText']) {
+  if (typeof P[name] === 'function') ok('P.' + name + ' exists');
+  else bad('P.' + name + ' exists', 'missing');
+}
 
 const same = (label, actual, expected) => {
   const a = JSON.stringify(actual);
@@ -121,6 +125,9 @@ same('an all-done checklist reports all', P.stickyProgress({ mode: 'list', text:
 same('an empty checklist is not "all done"', P.stickyProgress({ mode: 'list', text: '' }), { done: 0, total: 0, all: false });
 same('a plain note has no progress', P.stickyProgress({ mode: 'text', text: '- [x] a' }), null);
 same('progress tolerates junk input', P.stickyProgress(null), null);
+same('independent items preserve checked state', P.normalizeStickyItems([{ text: 'done', done: true }]), [{ text: 'done', done: true }]);
+same('text display hides checklist markers', P.stickyDisplayText({ mode: 'text', text: '- [x] done', textModeText: 'done' }), 'done');
+same('plain text keeps loose markdown untouched', P.stickyPlainText('**keep markdown**', [{ text: '**keep markdown**', done: false }]), '**keep markdown**');
 
 // --- reverse mutation self-check: the gate must be able to go red ----------
 // Feeding a deliberately broken serialiser must fail the round-trip assertion,
@@ -133,13 +140,19 @@ else bad('mutation self-check turns the round trip red', 'a broken serialiser st
 // --- wiring: the validator must carry mode through the same single helper --
 // A snapshot written by an older build has no `mode`; it must land as a plain
 // note, and a `list` note must survive a round trip through the validator.
-const validatorSource = /mode: P\.stickyMode\(rawSticky\.mode\),/.test(page);
+const validatorSource = /var stickyModeValue = P\.stickyMode\(rawSticky\.mode\);/.test(page);
 if (validatorSource) ok('the validator reads mode through P.stickyMode');
 else bad('the validator reads mode through P.stickyMode', 'needle missing from paper-os.html');
 
-const updaterSource = /if \(Object\.prototype\.hasOwnProperty\.call\(changes, 'mode'\)\) sticky\.mode = P\.stickyMode\(changes\.mode\);/.test(page);
+const updaterSource = /var nextMode = P\.stickyMode\(changes\.mode\);/.test(page);
 if (updaterSource) ok('updateSticky writes mode through P.stickyMode');
 else bad('updateSticky writes mode through P.stickyMode', 'needle missing from paper-os.html');
+
+if (/checklistItems: stickyModeValue === 'list' \? checklistItems : null/.test(page)) ok('validator keeps checklist items independent');
+else bad('validator keeps checklist items independent', 'checklistItems field missing');
+
+if (/textModeText: textModeText/.test(page)) ok('validator preserves plain text backup');
+else bad('validator preserves plain text backup', 'textModeText field missing');
 
 // --- an empty checklist must still be editable ------------------------------
 // The render layer guarantees at least one row so an imported `mode:list` with

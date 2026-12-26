@@ -131,12 +131,13 @@ window.__ModuleLoader__.load({
       });
     }
 
-    function embed(snapshot, hostMode) {
+    function embed(snapshot, hostMode, revision) {
       var lang = resolveLang(snapshot);
       /* The language goes last so the host mode/snapshot payload keeps its place
          at the front of the document (the page reads it on first script run). */
       var boot = '<script>window.__SCHEDULE_HOST_MODE__=' + (hostMode ? 'true' : 'false')
         + ';window.__SCHEDULE_HOST_SNAPSHOT__=' + (snapshot ? escapeInline(snapshot) : 'null')
+        + ';window.__SCHEDULE_HOST_REVISION__=' + (Number(revision) || 0)
         + ';window.__SCHEDULE_LANG__=' + escapeInline(lang)
         + ';</' + 'script>';
       var page = firstFramePage(basePage(lang), firstFrameTheme(snapshot), hostTopClearance(), firstFrameSkin(snapshot));
@@ -174,6 +175,23 @@ window.__ModuleLoader__.load({
         'prompt.emptyBody': '这条提示词还没有正文。',
         'prompt.notReady': '输入框还没准备好，稍后再试。',
         'prompt.busy': '输入框正在发送，稍后再试。',
+        'refs.title': '纸屿关联',
+        'refs.session': '当前对话',
+        'refs.workspace': '当前工作区',
+        'refs.untitled': '未命名',
+        'refs.stickies': '便签',
+        'refs.notes': '纸页',
+        'refs.calendar': '待办',
+        'refs.complete': '完成：{title}',
+        'refs.undo': '撤销完成：{title}',
+        'refs.refresh': '刷新',
+        'refs.keep': '保留当前',
+        'refs.error': '无法更新待办，请刷新后重试。',
+        'refs.conflict': '纸屿已有更新，本次操作未保存。',
+        'refs.unavailable': '关联目标不可用，请检查工作区或对话是否仍存在。',
+        'refs.archived': '对话已归档，请先在 DSH 中恢复。',
+        'refs.unsaved': '未能确认纸屿已保存，已取消跳转。',
+        'refs.confirm': '“{title}”暂无可用对话。打开工作区将新建或复用空白对话，是否继续？',
       },
       en: {
         panel: 'Sticky',
@@ -198,6 +216,23 @@ window.__ModuleLoader__.load({
         'prompt.emptyBody': 'This prompt has no text yet.',
         'prompt.notReady': 'The composer is not ready yet. Try again in a moment.',
         'prompt.busy': 'The composer is sending. Try again in a moment.',
+        'refs.title': 'Paper Isle links',
+        'refs.session': 'This conversation',
+        'refs.workspace': 'This workspace',
+        'refs.untitled': 'Untitled',
+        'refs.stickies': 'Sticky note',
+        'refs.notes': 'Page',
+        'refs.calendar': 'Task',
+        'refs.complete': 'Complete: {title}',
+        'refs.undo': 'Undo completion: {title}',
+        'refs.refresh': 'Refresh',
+        'refs.keep': 'Keep current view',
+        'refs.error': 'Could not update the task. Refresh and try again.',
+        'refs.conflict': 'Paper Isle has changed. This action was not saved.',
+        'refs.unavailable': 'Link unavailable. Check the workspace or conversation.',
+        'refs.archived': 'This conversation is archived. Restore it in DSH first.',
+        'refs.unsaved': 'Could not confirm a save. Staying in Paper Isle.',
+        'refs.confirm': 'No conversation is available in “{title}”. Open the workspace and create or reuse a blank conversation?',
       },
     };
 
@@ -244,6 +279,12 @@ window.__ModuleLoader__.load({
       latestSnapshot = snapshot || null;
       refreshUiLang();
       refreshUiSkin();
+    }
+
+    function notifyRevision(data) {
+      try {
+        if (typeof notifyDeskRevision === 'function' && data) notifyDeskRevision(data);
+      } catch (err) { /* optional links integration must not break persistence */ }
     }
 
     /* The desk's skin also drives the composer entry's chrome. Same pattern as
@@ -321,6 +362,16 @@ window.__ModuleLoader__.load({
       '.cys-prompt-pop__link{border:0;background:transparent;color:var(--dsw-alias-state-business-primary,#2b6cb0);font:inherit;font-size:12px;line-height:18px;cursor:pointer;padding:2px 4px;border-radius:var(--dsw-radius-sm,4px);}',
       '.cys-prompt-pop__link:hover{background:var(--dsw-alias-interactive-bg-hover,rgba(0,0,0,.05));}',
       '.cys-prompt-pop__hint{padding:14px 12px;color:var(--dsw-alias-label-tertiary);font-size:12.5px;line-height:19px;text-align:center;}',
+      '.cys-linked{width:min(340px,calc(100vw - 16px));max-height:min(380px,calc(100vh - 16px));overflow:auto;padding:6px;box-sizing:border-box;}',
+      '.cys-linked h4{margin:6px 8px;color:var(--dsw-alias-label-secondary);font:inherit;font-size:12px;font-weight:500;line-height:18px;}',
+      '.cys-linked__row{display:flex;align-items:center;gap:6px;padding:0 6px;border-radius:6px;}',
+      '.cys-linked__row:hover{background:var(--dsw-alias-interactive-bg-hover);}',
+      '.cys-linked__row input{flex:none;cursor:pointer;accent-color:var(--dsw-alias-brand-primary);}',
+      '.cys-linked__row button{min-width:0;flex:1;display:flex;align-items:center;gap:8px;padding:7px 2px;border:0;background:none;color:inherit;font:inherit;font-size:13px;text-align:left;cursor:pointer;}',
+      '.cys-linked__row small{color:var(--dsw-alias-label-secondary);white-space:nowrap;}',
+      '.cys-linked__row span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}',
+      '.cys-linked__row input:checked+button span{text-decoration:line-through;opacity:.65;}',
+      '.cys-linked__notice{padding:6px 8px;color:var(--dsw-alias-state-error-primary);font-size:12px;}',
       // Modern skin (0.6.0): the composer chip and its popup follow the desk's
       // native-soft language. Host tokens only — the shell still paints no plugin
       // colour, and classic keeps every value above untouched.
@@ -370,6 +421,22 @@ window.__ModuleLoader__.load({
        panel does not pay a second round trip before it can paint. Every write
        that lands invalidates the cache, so a later read is never served stale. */
     var workspaceCache = { data: null, promise: null };
+    var closingDesk = Promise.resolve(true);
+
+    function flushDeskBeforeNavigation() {
+      return closingDesk.then(function (closed) {
+        if (!deskApi) return closed;
+        return deskApi.flushBeforeNavigation();
+      }).catch(function () { return false; });
+    }
+
+    function acceptDeskPatch(data) {
+      if (!data || !data.ok || workspaceCache.data && workspaceCache.data.revision > data.revision) return;
+      workspaceCache.data = data;
+      publishSnapshot(data.snapshot);
+      notifyRevision(data);
+      if (deskApi && deskApi.acceptPatch) deskApi.acceptPatch(data);
+    }
 
     function loadWorkspace(options) {
       var force = !!(options && options.force);
@@ -379,8 +446,10 @@ window.__ModuleLoader__.load({
         if (!response.ok) throw new Error('workspace ' + response.status);
         return response.json();
       }).then(function (data) {
-        if (!data || data.ok !== true) throw new Error('workspace unavailable');
+        if (!data || data.ok !== true || !Number.isSafeInteger(data.revision) || data.revision < 0) throw new Error('workspace unavailable');
+        if (workspaceCache.data && workspaceCache.data.revision > data.revision) return workspaceCache.data;
         workspaceCache.data = data;
+        notifyRevision({ snapshot: data.snapshot || null, revision: Number(data.revision) || 0, savedAt: data.savedAt || null });
         /* First read fills the shared snapshot (the composer entry resolves its
            language from it); a later read never overwrites a newer live state. */
         if (!latestSnapshot) publishSnapshot(data.snapshot || null);
@@ -795,15 +864,270 @@ window.__ModuleLoader__.load({
     var pendingApp = null;
     var panelSelector = null;
 
-    function openDesk(appId) {
-      pendingApp = appId || null;
+    function openDesk(appId, target) {
+      pendingLocateTarget = locationFor(target);
+      pendingApp = pendingLocateTarget ? null : appId;
       var select = (deskApi && deskApi.selectPanel) || panelSelector;
-      if (typeof select === 'function') {
-        try { select(PANEL_ID); } catch (err) { /* panel may be unavailable */ }
+      try {
+        select(PANEL_ID);
+        return true;
+      } catch (err) {
+        pendingApp = pendingLocateTarget = null;
+        return false;
       }
     }
 
     var deskApi = null;
+    var uiWorkspaceService = null;
+    var deskRecord = { revision: 0, snapshot: null };
+    var pendingLocateTarget = null;
+    var lastCatalogBody = '';
+    var deskRevisionListeners = [];
+
+    function notifyDeskRevision(data) {
+      if (!data || !Number.isSafeInteger(data.revision) || data.revision < 0) return;
+      deskRecord = { snapshot: data.snapshot || null, revision: data.revision };
+      deskRevisionListeners.slice().forEach(function (listener) {
+        try { listener(); } catch (err) { /* one view must not starve the others */ }
+      });
+    }
+
+    function subscribeDeskRevision(listener) {
+      deskRevisionListeners.push(listener);
+      return function () {
+        var index = deskRevisionListeners.indexOf(listener);
+        if (index !== -1) deskRevisionListeners.splice(index, 1);
+      };
+    }
+
+    function readDeskRecord() { return deskRecord; }
+
+    function postDeskMessage(message) {
+      var frame = deskApi && typeof deskApi.frame === 'function' ? deskApi.frame() : null;
+      if (!frame || !frame.contentWindow) return false;
+      try {
+        frame.contentWindow.postMessage(message, window.location.origin);
+        return true;
+      } catch (err) {
+        return false;
+      }
+    }
+
+    /* @desk-links-begin */
+    /* Only send display metadata. Paths, history and Session projections stay in DSH. */
+    function deskCatalogFromProps(workspaceState, byId) {
+      if (!workspaceState || workspaceState.phase === 'pending' || workspaceState.state === 'error' ||
+          !Array.isArray(workspaceState.items) || !byId) return null;
+      var archived = new Set(workspaceState.archivedSessionIds);
+      return workspaceState.items.map(function (workspace) {
+        var sessions = workspace.sessionIds.filter(function (id) {
+          var row = byId[id];
+          return row && !row.blank && row.origin !== 'side' && row.origin !== 'subagent';
+        }).sort(function (a, b) {
+          return Number(archived.has(a)) - Number(archived.has(b)) || byId[b].updatedAt - byId[a].updatedAt;
+        }).map(function (id) {
+          return { sessionId: id, title: byId[id].title || textFor(uiLang, 'refs.untitled'), archived: archived.has(id) };
+        });
+        return { workspaceId: workspace.workspaceId, title: workspace.title || textFor(uiLang, 'refs.untitled'), sessions: sessions };
+      });
+    }
+
+    function workspaceIdForSession(workspaceState, sessionId) {
+      var items = workspaceState && Array.isArray(workspaceState.items) ? workspaceState.items : [];
+      var found = items.find(function (workspace) {
+        return Array.isArray(workspace.sessionIds) && workspace.sessionIds.some(function (id) {
+          return String(id) === String(sessionId || '');
+        });
+      });
+      return found ? String(found.workspaceId) : '';
+    }
+
+    function localDay(date) {
+      return date.getFullYear() + '-' + String(date.getMonth() + 1).padStart(2, '0') + '-' + String(date.getDate()).padStart(2, '0');
+    }
+
+    function locationFor(row) {
+      if (!row || !['calendar', 'notes', 'stickies'].includes(row.appId) || typeof row.id !== 'string' || !row.id) return null;
+      var result = { appId: row.appId, id: row.id };
+      if (row.appId === 'calendar' && /^\d{4}-\d{2}-\d{2}$/.test(row.day)) result.day = row.day;
+      return result;
+    }
+
+    function contentReferenceRows(snapshot, sessionId, workspaceId, today, undoId) {
+      if (!snapshot || !sessionId || !workspaceId) return [];
+      var rows = [];
+      function collect(list, appId) {
+        if (!Array.isArray(list)) return;
+        list.forEach(function (item) {
+          if (!item || !item.id || !Array.isArray(item.references) || item.trashedAt > 0) return;
+          if (appId === 'notes' && item.kind !== 'note') return;
+          var type = null;
+          item.references.forEach(function (ref) {
+            if (!ref || ref.workspaceId !== workspaceId) return;
+            if (ref.type === 'session' && ref.sessionId === sessionId) type = 'session';
+            if (!type && ref.type === 'workspace') type = 'workspace';
+          });
+          if (!type) return;
+          var row = { appId: appId, id: item.id, type: type,
+            label: String(item.title || item.name || item.text || '').trim().slice(0, 120) || textFor(uiLang, 'refs.untitled') };
+          if (appId === 'calendar') {
+            if (item.resolvedAt > 0 || !item.date || (item.repeat === 'daily' && item.date > today)) return;
+            row.day = item.repeat === 'daily' ? today : item.date;
+            row.done = Array.isArray(item.doneOn) && item.doneOn.includes(row.day);
+            if (row.done && row.day !== today && item.id !== undoId) return;
+          }
+          rows.push(row);
+        });
+      }
+      collect(snapshot.tasks, 'calendar');
+      collect(snapshot.stickies, 'stickies');
+      collect(snapshot.nodes, 'notes');
+      return rows;
+    }
+
+    function sendCatalog(catalog) {
+      var body = JSON.stringify(catalog);
+      if (body === lastCatalogBody) return;
+      if (postDeskMessage({ type: PREFIX + 'catalog', workspaces: catalog })) lastCatalogBody = body;
+    }
+
+    function deskReady(frame, catalog) {
+      if (!deskApi || deskApi.frame() !== frame) return;
+      lastCatalogBody = '';
+      sendCatalog(catalog);
+      if (pendingLocateTarget && postDeskMessage({ type: PREFIX + 'locate', target: pendingLocateTarget })) {
+        pendingLocateTarget = null;
+      }
+    }
+
+    async function navigateReference(ref, source, catalogRef, frame) {
+      var unavailable = new Error(textFor(uiLang, 'refs.unavailable'));
+      if (!ref || !['session', 'workspace'].includes(ref.type) || !uiWorkspaceService) throw unavailable;
+      if (!await flushDeskBeforeNavigation()) throw new Error(textFor(uiLang, 'refs.unsaved'));
+      // A different panel, a new frame or a changed catalog supersedes the original request.
+      if (!deskApi || deskApi.frame() !== frame) return;
+      var group = (catalogRef.current || []).find(function (item) { return item.workspaceId === ref.workspaceId; });
+      if (!group) throw unavailable;
+      var session = group.sessions.find(function (row) {
+        return ref.type === 'workspace' ? !row.archived : row.sessionId === ref.sessionId;
+      });
+      if (ref.type === 'session' && !session) throw unavailable;
+      if (session && session.archived) throw new Error(textFor(uiLang, 'refs.archived'));
+      if (!session && !window.confirm(textFor(uiLang, 'refs.confirm', { title: group.title }))) return;
+      var target = locationFor(source);
+      pendingLocateTarget = target;
+      try {
+        if (session) uiWorkspaceService.openSession(session.sessionId);
+        else await uiWorkspaceService.openWorkspace(group.workspaceId);
+      } catch (err) {
+        if (pendingLocateTarget === target) pendingLocateTarget = null;
+        throw unavailable;
+      }
+    }
+
+    async function patchTaskDone(row, baseRevision) {
+      if (!await flushDeskBeforeNavigation()) throw new Error('desk busy');
+      var response = await hostFetch('PATCH', {
+        taskId: row.id, day: row.day, done: !row.done, baseRevision: baseRevision,
+      });
+      if (response.status === 409) throw new Error('conflict');
+      if (!response.ok) throw new Error('write failed');
+      var data = await response.json();
+      if (!data || data.ok !== true || !data.snapshot || !Number.isSafeInteger(data.revision)) throw new Error('invalid response');
+      acceptDeskPatch(data);
+    }
+    /* @desk-links-end */
+
+    function HeaderReferenceAction(props) {
+      var workspaceId = props.useWorkspaces(function (state) { return workspaceIdForSession(state, props.sessionId); });
+      var record = React.useSyncExternalStore(subscribeDeskRevision, readDeskRecord);
+      var lang = React.useSyncExternalStore(onUiLang, function () { return uiLang; });
+      var [today, setToday] = React.useState(function () { return localDay(new Date()); });
+      var [undoId, setUndoId] = React.useState(null);
+      var [open, setOpen] = React.useState(false);
+      var [notice, setNotice] = React.useState('');
+      var [busy, setBusy] = React.useState(false);
+      var trigger = React.useRef(null);
+      var popup = React.useRef(null);
+      var rows = React.useMemo(function () {
+        return contentReferenceRows(record.snapshot, props.sessionId, workspaceId, today, undoId);
+      }, [record, props.sessionId, workspaceId, today, undoId, lang]);
+      function refText(key, args) { return textFor(lang, 'refs.' + key, args); }
+      React.useEffect(function () {
+        var midnight = new Date();
+        midnight.setHours(24, 0, 0, 100);
+        function update() { setToday(localDay(new Date())); }
+        var timer = setTimeout(update, midnight.getTime() - Date.now());
+        document.addEventListener('visibilitychange', update);
+        return function () { clearTimeout(timer); document.removeEventListener('visibilitychange', update); };
+      }, [today]);
+      React.useEffect(function () {
+        setOpen(false); setUndoId(null); setNotice('');
+      }, [props.sessionId, today]);
+      React.useLayoutEffect(function () {
+        if (!open || !popup.current || !trigger.current) return;
+        var el = popup.current;
+        function place() {
+          if (!trigger.current) return;
+          var box = promptPopoverBox(trigger.current.getBoundingClientRect(), el.getBoundingClientRect(),
+            { width: window.innerWidth, height: window.innerHeight }, 8);
+          el.style.left = box.left + 'px'; el.style.top = box.top + 'px';
+        }
+        function outside(event) {
+          if (!el.contains(event.target) && trigger.current && !trigger.current.contains(event.target)) setOpen(false);
+        }
+        function escape(event) {
+          if (event.key !== 'Escape') return;
+          event.stopPropagation(); setOpen(false); if (trigger.current) trigger.current.focus();
+        }
+        place();
+        if (!el.contains(document.activeElement)) el.focus({ preventScroll: true });
+        window.addEventListener('resize', place);
+        window.addEventListener('scroll', place, true);
+        document.addEventListener('pointerdown', outside, true);
+        document.addEventListener('keydown', escape, true);
+        return function () {
+          window.removeEventListener('resize', place);
+          window.removeEventListener('scroll', place, true);
+          document.removeEventListener('pointerdown', outside, true);
+          document.removeEventListener('keydown', escape, true);
+        };
+      }, [open, rows.length, notice]);
+      if (!rows.length) return null;
+      async function update(row) {
+        if (busy) return;
+        setBusy(true); setNotice('');
+        try {
+          if (row) {
+            await patchTaskDone(row, record.revision);
+            setUndoId(row.done ? null : row.id);
+          } else await loadWorkspace({ force: true });
+        } catch (err) { setNotice(err.message === 'conflict' ? 'conflict' : 'error'); }
+        finally { setBusy(false); }
+      }
+      var h = React.createElement;
+      function group(type) {
+        var items = rows.filter(function (row) { return row.type === type; });
+        if (!items.length) return null;
+        return h('section', null, h('h4', null, refText(type)), items.map(function (row) {
+          return h('div', { key: row.appId + ':' + row.id, className: 'cys-linked__row' },
+            row.day ? h('input', { type: 'checkbox', checked: row.done, disabled: busy || !!notice,
+              'aria-label': refText(row.done ? 'undo' : 'complete', { title: row.label }), onChange: function () { update(row); } }) : null,
+            h('button', { type: 'button', disabled: busy, title: row.label, onClick: function () {
+              if (openDesk(row.appId, row)) setOpen(false); else setNotice('unavailable');
+            } }, h('span', null, row.label), h('small', null, row.day || refText(row.appId))));
+        }));
+      }
+      var dialog = open ? h('div', { ref: popup, className: 'cys-prompt-pop cys-linked', role: 'dialog',
+        'aria-label': refText('title'), tabIndex: -1, 'aria-busy': busy },
+        notice ? h('div', { className: 'cys-linked__notice', role: 'alert' }, refText(notice),
+          h('button', { type: 'button', className: 'cys-prompt-pop__link', disabled: busy, onClick: function () { update(null); } }, refText('refresh')),
+          h('button', { type: 'button', className: 'cys-prompt-pop__link', onClick: function () { setOpen(false); } }, refText('keep'))) : null,
+        group('session'), group('workspace')) : null;
+      return h(React.Fragment, null, h('button', { ref: trigger, type: 'button', className: 'cys-prompt-btn',
+        'aria-expanded': open, 'aria-haspopup': 'dialog', title: refText('title'), onClick: function () { setOpen(!open); } },
+        refText('title') + ' · ' + rows.length), dialog ? ReactDOM.createPortal(dialog, document.body) : null);
+    }
 
     function deliverPendingApp() {
       if (!pendingApp || !deskApi) return;
@@ -817,15 +1141,31 @@ window.__ModuleLoader__.load({
     }
 
     function PaperPanel() {
+      var props = arguments[0] || {};
       var hostRef = React.useRef(null);
       var statusRef = React.useRef('loading');
       var stateRef = React.useRef(null);
+      var catalogRef = React.useRef(null);
+      var workspaceState = props && props.useWorkspaces ? props.useWorkspaces(function (state) { return state; }) : null;
+      var summaries = props.useSessions ? props.useSessions(function (state) { return state.phase === 'pending' ? null : state.byId; }) : null;
+      var catalog = React.useMemo(function () {
+        return deskCatalogFromProps(workspaceState, summaries);
+      }, [workspaceState, summaries, uiLang]);
+      React.useLayoutEffect(function () {
+        catalogRef.current = catalog;
+        if (statusRef.current === 'ready') sendCatalog(catalog);
+      }, [catalog]);
+      React.useEffect(function () {
+        return function () {
+          if (stateRef.current && deskApi && deskApi.frame() === stateRef.current.iframe) deskApi = null;
+        };
+      }, []);
       var [status, setStatus] = React.useState('loading');
       var [maskVisible, setMaskVisible] = React.useState(false);
       var [hostError, setHostError] = React.useState(false);
       var [, setLangTick] = React.useState(0);
 
-      React.useEffect(function () {
+      React.useLayoutEffect(function () {
         var bridge = {
           disposed: false,
           hostMode: false,
@@ -837,6 +1177,10 @@ window.__ModuleLoader__.load({
           timer: 0,
           pending: null,
           lastBody: '',
+          revision: 0,
+          inFlight: null,
+          conflict: false,
+          generation: 0,
           attempts: 0,
           maskTimer: 0,
           lang: '',
@@ -846,6 +1190,23 @@ window.__ModuleLoader__.load({
         deskApi = {
           selectPanel: panelSelector,
           frame: function () { return bridge.iframe; },
+          flushBeforeNavigation: function () {
+            if (bridge.readOnly || bridge.conflict || !bridge.hostMode || bridge.restarting) return Promise.resolve(false);
+            return requestFinalSnapshot(500).then(function (ok) { return ok && flush(false); });
+          },
+          acceptPatch: function (data) {
+            if (!bridge.iframe || bridge.revision >= data.revision) return;
+            // A hidden, still-mounted desk may have edits since navigation.
+            // Never give that snapshot a newer base revision without reloading.
+            var storage = bridge.iframe.contentWindow?.PaperOS?.storage;
+            var dataStatus = storage && typeof storage.getDataStatus === 'function' ? storage.getDataStatus() : null;
+            if (bridge.inFlight || bridge.pending || (dataStatus && dataStatus.phase !== 'saved')) {
+              bridge.conflict = true;
+              showHostError(true);
+              return;
+            }
+            finish(data);
+          },
         };
         var host = hostRef.current;
         if (!host) return;
@@ -868,9 +1229,12 @@ window.__ModuleLoader__.load({
         var stopLang = onUiLang(function () {
           setLangTick(function (value) { return value + 1; });
           if (!bridge.iframe) return;
-          if (uiLang === bridge.lang) return;
-          requestFinalSnapshot(200).then(function () {
-            if (bridge.disposed) return;
+          if (uiLang === bridge.lang || bridge.restarting || bridge.conflict) return;
+          var original = bridge.iframe;
+          requestFinalSnapshot(300).then(function (ok) {
+            return ok && (!bridge.hostMode || flush(false));
+          }).then(function (ok) {
+            if (!ok || bridge.disposed || bridge.restarting || original !== bridge.iframe) return;
             createFrame(latestSnapshot);
           });
         });
@@ -886,11 +1250,11 @@ window.__ModuleLoader__.load({
         }
 
         function showHostError(next) {
-          setHostError(!!next);
+          if (!bridge.disposed) setHostError(!!next);
         }
 
         function flush(keepalive) {
-          if (!bridge.hostMode) return;
+          if (!bridge.hostMode || bridge.conflict) return Promise.resolve(false);
           if (bridge.timer) {
             clearTimeout(bridge.timer);
             bridge.timer = 0;
@@ -898,30 +1262,88 @@ window.__ModuleLoader__.load({
           /* 只读工作区：连排队的快照也不许落盘，更不能重试。 */
           if (bridge.readOnly) {
             bridge.pending = null;
-            return;
+            return Promise.resolve(false);
           }
-          var snapshot = bridge.pending;
-          if (!snapshot) return;
+          if (bridge.inFlight) return bridge.inFlight;
+          var pending = bridge.pending;
+          if (!pending) return Promise.resolve(true);
+          var snapshot = pending.snapshot;
           bridge.pending = null;
-          var body = JSON.stringify({ snapshot: snapshot });
-          if (body === bridge.lastBody) return;
-          bridge.lastBody = body;
-          hostFetch('POST', { snapshot: snapshot }, keepalive).then(function (response) {
+          var body = snapshotKey(snapshot);
+          if (snapshot && body === bridge.lastBody) {
+            reportSave('saved', pending);
+            return Promise.resolve(true);
+          }
+          var payload = { baseRevision: bridge.revision };
+          if (snapshot) payload.snapshot = snapshot;
+          // Chromium rejects keepalive bodies above 64 KiB. The parent survives
+          // ordinary panel switches, so send larger snapshots as normal fetches.
+          var small = keepalive && new TextEncoder().encode(body).length < 60000;
+          reportSave('saving', pending);
+          var request = hostFetch(snapshot ? 'POST' : 'DELETE', payload, small).then(async function (response) {
+            if (response.status === 409) {
+              bridge.conflict = true;
+              invalidateWorkspace();
+              // A lost ACK may be retried after the first POST actually landed.
+              // Only an identical winner can safely advance this frame's base.
+              var winner = await loadWorkspace({ force: true });
+              if (snapshotKey(winner.snapshot) !== body) throw new Error('workspace revision conflict');
+              bridge.conflict = false;
+              return winner;
+            }
             if (!response.ok) throw new Error('workspace write failed: ' + response.status);
+            var data = await response.json();
+            if (!data.ok || data.revision !== payload.baseRevision + 1) throw new Error('invalid workspace acknowledgement');
+            return { ok: true, snapshot: snapshot, revision: data.revision, savedAt: data.savedAt };
+          }).then(function (data) {
+            bridge.revision = data.revision;
+            bridge.lastBody = body;
             bridge.attempts = 0;
             showHostError(false);
-            invalidateWorkspace();
+            if (!workspaceCache.data || workspaceCache.data.revision <= data.revision) {
+              workspaceCache.data = data;
+              notifyRevision(data);
+            }
+            reportSave('saved', pending);
+            return true;
           }).catch(function () {
             showHostError(true);
+            reportSave('error', pending);
+            if (bridge.conflict || bridge.readOnly || pending.restart) return false;
+            if (!bridge.pending) bridge.pending = pending;
             bridge.attempts += 1;
-            if (bridge.disposed || bridge.attempts > 2) return;
-            bridge.pending = snapshot;
-            bridge.timer = setTimeout(function () { flush(false); }, 1500 * bridge.attempts);
+            if (!bridge.disposed && bridge.attempts <= 3) {
+              bridge.timer = setTimeout(function () { flush(false); }, 1000 * bridge.attempts);
+            }
+            return false;
           });
+          bridge.inFlight = request.then(function (ok) {
+            bridge.inFlight = null;
+            return ok && bridge.pending ? flush(keepalive) : ok;
+          });
+          return bridge.inFlight;
+        }
+
+        function snapshotKey(snapshot) {
+          // capture() stamps each export even when no persistent data changed.
+          if (!snapshot) return 'null';
+          var stable = Object.assign({}, snapshot);
+          delete stable.exportedAt;
+          delete stable.journalAt;
+          return JSON.stringify(stable);
+        }
+
+        function reportSave(phase, pending) {
+          var peer = bridge.iframe && bridge.iframe.contentWindow;
+          if (!peer) return;
+          try {
+            peer.postMessage({ type: PREFIX + 'host-save', phase: phase, revision: bridge.revision,
+              generation: pending.generation, conflict: bridge.conflict }, '*');
+          } catch (err) { /* frame already gone */ }
         }
 
         function queueSave(snapshot) {
-          if (!snapshot) return;
+          if (!snapshot || bridge.conflict || bridge.restarting) return;
           /* Whatever the page last told us is the newest state any surface can
              render from, the composer entry included. */
           publishSnapshot(snapshot);
@@ -931,8 +1353,8 @@ window.__ModuleLoader__.load({
             return;
           }
           if (!bridge.hostMode) return;
-          bridge.pending = snapshot;
-          if (bridge.timer) return;
+          bridge.pending = { snapshot: snapshot, generation: bridge.generation };
+          if (bridge.timer || bridge.inFlight || bridge.disposed) return;
           bridge.timer = setTimeout(function () { flush(false); }, 180);
         }
 
@@ -953,7 +1375,7 @@ window.__ModuleLoader__.load({
               if (!bridge.disposed && statusRef.current === 'loading') setPhase('ready');
             }, 5000);
           });
-          iframe.srcdoc = embed(snapshot, bridge.hostMode);
+          iframe.srcdoc = embed(snapshot, bridge.hostMode, bridge.revision);
           host.appendChild(iframe);
           bridge.iframe = iframe;
         }
@@ -961,28 +1383,22 @@ window.__ModuleLoader__.load({
         function applyRestart(payload) {
           var cleared = !!(payload && payload.cleared);
           var snapshot = cleared ? null : (payload && payload.snapshot ? payload.snapshot : null);
-          if (bridge.hostMode) {
-            if (bridge.readOnly) {
-              /* 只读工作区：restart 只换展示，不 DELETE 也不 POST。 */
-              bridge.pending = null;
-              bridge.lastBody = '';
-            } else if (cleared) {
-              bridge.pending = null;
-              bridge.lastBody = '';
-              hostFetch('DELETE').then(function (response) {
-                if (!response.ok) showHostError(true);
-                else invalidateWorkspace();
-              }).catch(function () { showHostError(true); });
-            } else if (snapshot) {
-              bridge.lastBody = JSON.stringify({ snapshot: snapshot });
-              hostFetch('POST', { snapshot: snapshot }).then(function (response) {
-                if (!response.ok) showHostError(true);
-                else invalidateWorkspace();
-              }).catch(function () { showHostError(true); });
+          if (bridge.readOnly || bridge.conflict || bridge.restarting || (!cleared && !snapshot)) return;
+          bridge.restarting = true;
+          // Drain the old desk first so workspace.prev.json contains its last edit.
+          var saved = bridge.hostMode ? flush(false) : Promise.resolve(true);
+          bridge.restart = saved.then(function (ok) {
+            if (!ok || !bridge.hostMode) return ok;
+            bridge.pending = { snapshot: snapshot, restart: true, generation: bridge.generation };
+            return flush(false);
+          }).then(function (ok) {
+            bridge.restarting = false;
+            if (ok && !bridge.disposed) {
+              bridge.hadSnapshot = !!snapshot;
+              createFrame(snapshot);
             }
-          }
-          bridge.hadSnapshot = !!snapshot;
-          createFrame(snapshot);
+            return ok;
+          });
         }
 
         function onMessage(event) {
@@ -990,13 +1406,26 @@ window.__ModuleLoader__.load({
           var data = event.data;
           if (!data || typeof data.type !== 'string' || data.type.indexOf(PREFIX) !== 0) return;
           var kind = data.type.slice(PREFIX.length);
+          if (Number.isSafeInteger(data.generation)) bridge.generation = data.generation;
           if (kind === 'ready') {
             bridge.readOnly = data.readOnly === true;
             setPhase('ready');
             if (data.snapshot) publishSnapshot(data.snapshot);
-            if (bridge.hostMode && !bridge.hadSnapshot && data.snapshot) queueSave(data.snapshot);
+            if (bridge.hostMode && (!bridge.hadSnapshot || data.recovered) && data.snapshot) queueSave(data.snapshot);
             /* A deep link may have been requested before this frame existed. */
             if (pendingApp) deliverPendingApp();
+            deskReady(bridge.iframe, catalogRef.current);
+            return;
+          }
+          if (kind === 'navigate') {
+            if (bridge.disposed || event.origin !== window.location.origin || bridge.navigating) return;
+            bridge.navigating = true;
+            var originFrame = bridge.iframe;
+            navigateReference(data.ref, data.source, catalogRef, originFrame).catch(function (error) {
+              if (!bridge.disposed && originFrame === bridge.iframe) {
+                postDeskMessage({ type: PREFIX + 'navigation-error', message: error.message || textFor(uiLang, 'refs.unavailable') });
+              }
+            }).finally(function () { bridge.navigating = false; });
             return;
           }
           if (kind === 'status') {
@@ -1007,13 +1436,14 @@ window.__ModuleLoader__.load({
           }
           if (kind === 'save') {
             queueSave(data.snapshot);
+            if (data.immediate) flush(false);
             return;
           }
           if (kind === 'snapshot') {
             /* 页面在卸载前主动推来的一份最新快照（同步路径）。 */
             if (data.readOnly === true) bridge.readOnly = true;
             if (bridge.finalSnapshotResolver) {
-              bridge.finalSnapshotResolver(true);
+              bridge.finalSnapshotResolver(!!data.snapshot && !bridge.readOnly && !data.busy);
               bridge.finalSnapshotResolver = null;
             }
             queueSave(data.snapshot);
@@ -1028,6 +1458,18 @@ window.__ModuleLoader__.load({
            以前这里只 flush 已经排队的快照：页面的 420ms 防抖还没到，
            iframe 就被销毁，那一段操作等于从没发生过。 */
         function requestFinalSnapshot(timeoutMs) {
+          // React removes the frame before passive cleanup. Capture synchronously
+          // in layout cleanup while srcdoc still has its browsing context.
+          var peer = bridge.iframe && bridge.iframe.contentWindow;
+          if (peer && typeof peer.__SCHEDULE_CAPTURE__ === 'function') {
+            try {
+              var final = peer.__SCHEDULE_CAPTURE__();
+              if (!final || final.readOnly || !final.snapshot) return Promise.resolve(false);
+              bridge.generation = final.generation;
+              queueSave(structuredClone(final.snapshot));
+              return Promise.resolve(!final.busy);
+            } catch (error) { return Promise.resolve(false); }
+          }
           return new Promise(function (resolve) {
             var frame = bridge.iframe;
             /* Even without a host (degraded mode) the page in the frame owns the newest
@@ -1063,6 +1505,8 @@ window.__ModuleLoader__.load({
         function finish(host) {
           if (bridge.disposed) return;
           bridge.hostMode = host.ok;
+          bridge.revision = Number(host.revision) || 0;
+          bridge.lastBody = snapshotKey(host.snapshot);
           bridge.hadSnapshot = !!host.snapshot;
           if (!host.ok) showHostError(true);
           createFrame(host.snapshot || null);
@@ -1070,8 +1514,9 @@ window.__ModuleLoader__.load({
 
         /* Served from the start-up prefetch when it is already here: that is what
            lets the frame appear as soon as the panel paints. */
-        loadWorkspace().then(function (data) {
-          finish({ ok: true, snapshot: data.snapshot || null });
+        closingDesk.then(function () {
+          if (bridge.disposed) return;
+          return loadWorkspace().then(function (data) { finish(data); });
         }).catch(function () {
           finish({ ok: false, snapshot: null });
         });
@@ -1081,21 +1526,19 @@ window.__ModuleLoader__.load({
           if (stopLang) stopLang();
           if (bridge.timer) clearTimeout(bridge.timer);
           if (bridge.maskTimer) clearTimeout(bridge.maskTimer);
-          window.removeEventListener('message', onMessage);
           /* 先请页面立刻存一次（最多等 200ms），再 flush，最后才拆 iframe。
              顺序不能反：iframe 一拆，页面里的防抖保存就再也没机会送出。 */
-          requestFinalSnapshot(200).then(function () {
-            if (bridge.hostMode && bridge.pending) flush(true);
-            if (bridge.iframe) {
-              bridge.iframe.remove();
-              bridge.iframe = null;
-            }
-          }).catch(function () {
-            if (bridge.hostMode && bridge.pending) flush(true);
-            if (bridge.iframe) {
-              bridge.iframe.remove();
-              bridge.iframe = null;
-            }
+          var final = bridge.restarting ? bridge.restart : requestFinalSnapshot(200).then(function (captured) {
+            if (!bridge.iframe) return true;
+            return flush(true).then(function (saved) { return captured && saved; });
+          });
+          closingDesk = Promise.all([closingDesk, final]).then(function (results) {
+            return results[1];
+          }).catch(function () { return false; }).finally(function () {
+            window.removeEventListener('message', onMessage);
+            invalidateWorkspace();
+            if (bridge.iframe) bridge.iframe.remove();
+            bridge.iframe = null;
           });
         };
       }, []);
@@ -1166,6 +1609,18 @@ window.__ModuleLoader__.load({
             }, PaperPanel);
           });
         }, NS + ': main panel');
+        ctx.inject(['uiWorkspace'], function (scope) {
+          var service = scope.uiWorkspace;
+          uiWorkspaceService = service;
+          return function () { if (uiWorkspaceService === service) uiWorkspaceService = null; };
+        });
+        ctx.effect(function () {
+          return ctx.slots.inject('conversation.session.header.actions', function () {
+            return ctx.slots.register({
+              name: 'conversation.session.header.actions', id: 'paper-os-links', order: 10, locale: NS,
+            }, HeaderReferenceAction);
+          });
+        }, NS + ': linked desk items');
         /* The composer entry is registered on its own so a missing desk slot can
            never take it down (and vice versa). */
         ctx.effect(function () {

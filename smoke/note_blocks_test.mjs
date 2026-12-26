@@ -2,7 +2,7 @@
 /**
  * Block-model gate for dsh-plugin-control-your-schedule.
  *
- * The note body is stored as blocks (text / image). The page keeps the
+ * The note body is stored as blocks (text / image / reference). The page keeps the
  * normaliser and the text projection between the `@blocks-begin` and
  * `@blocks-end` markers and touches no DOM there, so this suite can run it in
  * plain Node against the shipped source.
@@ -48,7 +48,8 @@ const P = {};
 try {
   // The block sits in the same IIFE as the rest of core.js, so give it a P and
   // read the exports back off it.
-  const factory = new Function('P', page.slice(begin, end) + '\nreturn P;');
+  const refs = page.slice(page.indexOf('/* @references-begin */'), page.indexOf('/* @references-end */'));
+  const factory = new Function('P', refs + page.slice(begin, end) + '\nreturn P;');
   factory(P);
   ok('block model loads in Node', 'schema=' + (/P\.schemaVersion = (\d+);/.exec(page) || [])[1]);
 } catch (error) {
@@ -77,6 +78,25 @@ else bad('a well-formed block list round-trips unchanged', JSON.stringify(normal
 const projection = P.noteBlocksText(normalised);
 if (projection === '第一段\n第二段\n\n图后面的字') ok('content projects from text blocks only', JSON.stringify(projection));
 else bad('content projects from text blocks only', JSON.stringify(projection));
+
+const workspace = { type: 'workspace', workspaceId: 'ws1', label: 'Alpha' };
+const session = { type: 'session', workspaceId: 'ws1', sessionId: 's1', label: 'Beta' };
+const linked = [good[0], { type: 'reference', ref: workspace }, { type: 'text', text: ' / ' },
+  { type: 'reference', ref: session }, good[1], good[2]];
+const restored = P.normalizeNoteBlocks(structuredClone(linked));
+if (JSON.stringify(restored) === JSON.stringify(linked) && P.noteBlocksText(restored) === '第一段\n第二段@Alpha / @Beta\n\n图后面的字') ok('inline references round trip and project in place');
+else bad('inline references round trip and project in place', JSON.stringify(restored));
+if (JSON.stringify(P.noteReferences(restored, [workspace])) === JSON.stringify([workspace, session])) ok('reference index deduplicates without merging different targets');
+else bad('reference index deduplicates without merging different targets');
+const malformed = [null, { type: 'url', workspaceId: 'bad' }, { type: 'workspace', workspaceId: 3 },
+  { ...session, sessionId: '' }, { ...session, sessionId: 'a\x00b' }, { ...session, workspaceId: 'x'.repeat(257) }];
+if (!P.normalizeNoteBlocks(malformed.map(ref => ({ type: 'reference', ref }))).length) ok('invalid IDs and unknown links cannot become inline targets');
+else bad('invalid reference accepted');
+const whitelist = P.normalizeReferences([{ ...workspace, sessionId: 's', url: 'ignored' }, session, session]);
+if (JSON.stringify(whitelist) === JSON.stringify([workspace, session])) ok('only whitelisted fields survive');
+else bad('reference whitelist', JSON.stringify(whitelist));
+if (P.normalizeReferences(Array.from({length: 32}, (_, i) => ({...workspace, workspaceId: String(i)}))).length === P.REFERENCE_MAX) ok('reference count capped');
+else bad('reference count capped');
 
 // Legacy text becomes exactly one text block, verbatim.
 const wrapped = P.noteBlocksFromText('旧正文\n换行');

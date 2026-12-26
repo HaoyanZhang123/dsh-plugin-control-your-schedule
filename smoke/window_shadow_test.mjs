@@ -1,30 +1,10 @@
 #!/usr/bin/env node
 /**
- * Window-shadow gate (0.6.2).
- *
- * The defect it pins: every window painted its own large soft drop shadow, so N
- * overlapping windows stacked N shadows onto the same desk pixels. Measured at
- * 2px outside the window edge (0..255 luminance):
- *
- *   windows        1     2     3     4     5     6      (classic)
- *   darkening     16    25    33    40    47    54
- *   windows        1                                6   (modern)
- *   darkening     13                                64
- *
- * The fix gives the shadow to the focused window only, so the darkening must stay
- * flat as windows are added (measured 11 / 13 after the fix).
- *
- * The gate renders the real page in a headless browser, stacks windows on one
- * identical rect (so the union never changes and only the number of shadow
- * painters grows), and measures the same two pixels.
- *
- * `--self-test` re-runs the measurement with the pre-fix shadow rules injected and
- * fails unless the gate really goes red: a gate that cannot fail is not a gate.
- *
- *   node smoke/window_shadow_test.mjs              # real check (needs a browser)
- *   node smoke/window_shadow_test.mjs --self-test  # real check + mutation proof
- *
- * No browser => explicit SKIP (exit 3), never counted as a pass.
+ * Regression gate for paint leaking out of cached app views. In each skin, compare
+ * the real sticky board on a cold boot to the same board after visiting five apps.
+ * Check the rendered pixels along its edge as well as DOM, isolation and shadows.
+ * --self-test also injects a dark halo and requires both signals to detect it.
+ * Both modes require a browser; exit 3 means skipped, not passed.
  */
 import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -56,28 +36,11 @@ if (!existsSync(PAGE)) {
   process.exit(1);
 }
 
-/* ---------- measurements and thresholds ----------
-   DARK_DELTA_MAX: how much darker the edge may get when 5 more windows appear.
-   The defect measured +38 (classic) / +51 (modern); the fix measures +0..2.
-   6 keeps room for sub-pixel noise while staying an order of magnitude below the
-   defect, so the gate cannot pass a partial regression.
-   DARK_MIN: the focused window must still float; removing every shadow would pass
-   the flatness check but lose the design, so this is checked too (fix measured
-   10..13; a shadowless build measures 0..1). */
 const DARK_DELTA_MAX = 6;
-const DARK_MIN = 4;
-const STACK = { left: 80, top: 90, width: 520, height: 380 };
 const VIEWPORT = { width: 1440, height: 900, scale: 2 };
-const EDGE_X = STACK.left + STACK.width + 2;
-const EDGE_Y = STACK.top + Math.round(STACK.height / 2);
-const FAR_X = 1300;
 const SKINS = ['classic', 'modern'];
-
-/* The pre-fix rules, verbatim: this is what the mutation test replays. */
-const LEGACY_CSS = [
-  '.window:not(.is-focused){box-shadow:0 1px 0 rgba(255,255,255,.7) inset,0 22px 50px -32px rgba(57,57,57,.36),0 3px 9px rgba(57,57,57,.05) !important;}',
-  'html[data-skin="modern"] .window{box-shadow:0 28px 80px -42px rgba(49,51,76,.36),0 3px 12px rgba(30,32,40,.04) !important;}',
-].join('\n');
+// Use a deliberately strong shadow so the result is independent of skin tokens.
+const LEAK_CSS = '#stage .desk-view[data-app-id="stickies"]{box-shadow:0 0 0 6px rgba(0,0,0,.6)!important}';
 
 const checks = [];
 const ok = (name, detail = '') => { checks.push([true, name]); console.log('PASS | ' + name + (detail ? ' | ' + detail : '')); };
@@ -158,27 +121,27 @@ function luminance(image, cssX, cssY) {
 }
 
 /* ---------- the page under test: one copy per skin so prefs are baked in ---------- */
-const WORK = join(tmpdir(), 'cys-window-shadow-' + process.pid);
+const WORK = join(tmpdir(), 'cys-window-shadow-' + process.pid + '-' + Date.now());
 mkdirSync(WORK, { recursive: true });
 const PROFILE = join(WORK, 'profile');
-rmSync(PROFILE, { recursive: true, force: true });
+
 
 function pageFor(skin) {
   const snapshot = {
     format: 'paper-os/workspace',
-    version: 4,
+    version: 7,
     nodes: [], stickies: [], tasks: [], prompts: [],
     prefs: { skin, theme: 'light', lang: 'zh', skinPromptSuppressed: true },
     meta: { updatedAt: Date.now(), skinPromptVersion: '0.6.1' },
   };
-  const boot = '<' + 'script>window.__SCHEDULE_HOST_MODE__=true;window.__SCHEDULE_HOST_SNAPSHOT__='
+  const boot = '<' + 'script>try{localStorage.clear();sessionStorage.clear();}catch(e){}window.__SCHEDULE_HOST_MODE__=true;window.__SCHEDULE_HOST_SNAPSHOT__='
     + JSON.stringify(snapshot).replace(/</g, '\\u003c') + ';window.__PAPER_LANG__="zh";<' + '/script>';
   const file = join(WORK, 'page-' + skin + '.html');
   writeFileSync(file, readFileSync(PAGE, 'utf8').replace('<script>', boot + '<script>'));
   return pathToFileURL(file).href;
 }
 
-const PORT = 9771;
+const PORT = 10400 + process.pid % 400;
 const proc = spawn(BROWSER, [
   '--headless=new', '--no-first-run', '--hide-scrollbars',
   '--remote-debugging-port=' + String(PORT), '--user-data-dir=' + PROFILE, 'about:blank',
@@ -233,107 +196,82 @@ await send('Emulation.setDeviceMetricsOverride', {
   width: VIEWPORT.width, height: VIEWPORT.height, deviceScaleFactor: VIEWPORT.scale, mobile: false,
 });
 
-/* Stack `count` windows on exactly one rect: the union never changes, so any
-   change in the outside pixels comes from the number of shadow painters. */
-const STACK_JS = 'window.__stackWindows = function (count) {'
-  + 'var P = window.PaperOS;'
-  + 'var ids = ["stickies","notes","calendar","prompts","draw","settings"];'
-  + 'for (var k = 0; k < count; k += 1) {'
-  + '  try { P.wm.open(ids[k]); } catch (e) {}'
-  + '  var all = document.querySelectorAll(".window");'
-  + '  var el = all[all.length - 1];'
-  + '  if (!el) continue;'
-  + '  el.style.left = "' + STACK.left + 'px";'
-  + '  el.style.top = "' + STACK.top + 'px";'
-  + '  el.style.width = "' + STACK.width + 'px";'
-  + '  el.style.height = "' + STACK.height + 'px";'
-  + '  el.style.transform = "none";'
-  + '}'
-  + 'var nodes = document.querySelectorAll(".window");'
-  + 'var outer = [];'
-  + 'for (var j = 0; j < nodes.length; j += 1) {'
-  + '  var cs = getComputedStyle(nodes[j]);'
-  + '  var layers = cs.boxShadow === "none" ? [] : cs.boxShadow.split(/,(?![^(]*\\))/);'
-  + '  var outerLayers = layers.filter(function (one) { return one.indexOf("inset") === -1; });'
-  + '  outer.push({ focused: nodes[j].classList.contains("is-focused"), outerLayers: outerLayers.length });'
-  + '}'
-  + 'return { windows: nodes.length, layers: outer };'
-  + '};';
-
-async function measure(skin, count, legacyCss) {
-  await send('Page.navigate', { url: pageFor(skin) + '?skin=' + skin + '&n=' + count + '&legacy=' + (legacyCss ? 1 : 0) });
-  let ready = false;
-  for (let i = 0; i < 80; i += 1) {
-    await sleep(200);
-    if (await ev('!!window.__PAPER_OS_READY__')) { ready = true; break; }
+const sampleViews = function () {
+  const stage = document.getElementById('stage');
+  const views = Array.from(stage.querySelectorAll('.desk-view[data-app-id]'));
+  const home = views.find((v) => v.dataset.appId === 'stickies');
+  const rect = home.getBoundingClientRect();
+  return {
+    skin: document.documentElement.dataset.skin, current: stage.dataset.view,
+    legacy: !!document.querySelector('.window,.window__titlebar,#topbar,.window__load-error'),
+    busy: !!document.querySelector('dialog[open],.tour.is-open') || document.getAnimations().some((a) => a.playState === 'running'),
+    right: Math.round(rect.right), height: Math.round(rect.height), top: Math.round(rect.top),
+    board: !!home.querySelector('[data-testid="sticky-board"]'),
+    views: views.map((v) => ({ id: v.dataset.appId, hidden: v.hidden, inert: v.inert,
+      painted: !!v.getClientRects().length, shadow: getComputedStyle(v).boxShadow })),
+  };
+};
+function valid(state, count, skin) {
+  return state && state.skin === skin && state.current === 'stickies' && state.board && !state.busy && !state.legacy
+    && state.height > 450 && state.right > 700 && state.right + 5 < VIEWPORT.width && state.views.length === count
+    && new Set(state.views.map((v) => v.id)).size === count
+    && state.views.every((v) => v.shadow === 'none' && (v.id === 'stickies'
+      ? !v.hidden && !v.inert && v.painted : v.hidden && v.inert && !v.painted));
+}
+async function measure() {
+  let state;
+  for (let n = 0; n < 40; n += 1) {
+    await sleep(90);
+    state = await ev('(' + sampleViews.toString() + ')()');
+    if (state && !state.__err && !state.busy) break;
   }
-  if (!ready) throw new Error('page never became ready (' + skin + ' / n=' + count + ')');
-  await ev(STACK_JS);
-  const state = await ev('window.__stackWindows(' + count + ')');
-  if (legacyCss) {
-    await ev('(function(){var t=document.createElement("style");t.id="legacy-shadow";t.textContent='
-      + JSON.stringify(LEGACY_CSS) + ';document.head.appendChild(t);})()');
-  }
-  await sleep(650);
+  if (!state || state.__err || state.busy) throw new Error('unsettled board: ' + JSON.stringify(state));
   const shot = await send('Page.captureScreenshot', { format: 'png' });
   const image = decodePng(Buffer.from(shot.result.data, 'base64'));
-  const edge = luminance(image, EDGE_X, EDGE_Y);
-  const far = luminance(image, FAR_X, EDGE_Y);
-  return { state, darkening: Math.round((far - edge) * 10) / 10, edge: Math.round(edge), far: Math.round(far) };
+  const samples = [];
+  for (let y = 0.15; y <= 0.85; y += 0.025) {
+    samples.push(luminance(image, state.right + 2, state.top + y * state.height));
+  }
+  return { state, samples };
 }
-
+function difference(one, other) {
+  if (one.state.right !== other.state.right || one.state.height !== other.state.height || one.state.top !== other.state.top) return Infinity;
+  return Math.max(...one.samples.map((value, i) => Math.abs(value - other.samples[i])));
+}
 const results = {};
 try {
   for (const skin of SKINS) {
-    results[skin] = {};
-    for (const count of [1, 6]) {
-      results[skin][count] = await measure(skin, count, false);
-      const row = results[skin][count];
-      console.log('MEASURE | ' + skin + ' n=' + count + ' | edge=' + row.edge + ' far=' + row.far
-        + ' darkening=' + row.darkening + ' windows=' + (row.state && row.state.windows));
+    await ev('window.__leaving = true');
+    await send('Page.navigate', { url: pageFor(skin) });
+    let ready = false;
+    for (let n = 0; n < 80; n += 1) {
+      await sleep(150);
+      if (await ev('!window.__leaving && !!window.__PAPER_OS_READY__')) { ready = true; break; }
+    }
+    if (!ready) throw new Error('page never became ready: ' + skin);
+    const one = await measure();
+    const route = await ev('(' + (function () {
+      const ids = ['notes', 'calendar', 'prompts', 'draw', 'settings', 'stickies'];
+      return ids.map((id) => {
+        window.PaperOS.wm.open(id);
+        return document.getElementById('stage').dataset.view;
+      });
+    }).toString() + ')()');
+    const six = await measure();
+    results[skin] = { one, six, route };
+    const clean = valid(one.state, 1, skin) && valid(six.state, 6, skin)
+      && String(route) === 'notes,calendar,prompts,draw,settings,stickies';
+    (clean ? ok : bad)(skin + ': only the flat sticky board paints after rapid navigation', JSON.stringify({ before: one.state, after: six.state, route }));
+    const delta = difference(one, six);
+    (delta <= DARK_DELTA_MAX ? ok : bad)(skin + ': five cached views do not change the board edge', 'max delta=' + delta);
+    if (SELF_TEST) {
+      await ev('document.head.appendChild(document.createElement("style")).textContent=' + JSON.stringify(LEAK_CSS));
+      const mutated = await measure();
+      const drift = difference(six, mutated);
+      const caught = !valid(mutated.state, 6, skin) && Number.isFinite(drift) && drift > DARK_DELTA_MAX;
+      (caught ? ok : bad)(skin + ': shadow mutation is detected by pixels and computed style', 'max delta=' + drift);
     }
   }
-  let restored = results;
-
-  for (const skin of SKINS) {
-    const one = results[skin][1];
-    const six = results[skin][6];
-    const delta = Math.round((six.darkening - one.darkening) * 10) / 10;
-    if (delta <= DARK_DELTA_MAX) {
-      ok(skin + ': the halo does not grow with the window count', 'n1=' + one.darkening + ' n6=' + six.darkening + ' delta=' + delta);
-    } else {
-      bad(skin + ': the halo does not grow with the window count', 'n1=' + one.darkening + ' n6=' + six.darkening + ' delta=' + delta);
-    }
-    if (one.darkening >= DARK_MIN) {
-      ok(skin + ': the focused window still floats', 'darkening=' + one.darkening);
-    } else {
-      bad(skin + ': the focused window still floats', 'darkening=' + one.darkening + ' (every shadow was removed)');
-    }
-    const unfocused = (six.state && six.state.layers ? six.state.layers : []).filter((oneLayer) => !oneLayer.focused);
-    const offenders = unfocused.filter((oneLayer) => oneLayer.outerLayers > 0);
-    if (unfocused.length === 5 && offenders.length === 0) {
-      ok(skin + ': unfocused windows paint no outer shadow', '5 unfocused windows, 0 outer layers');
-    } else {
-      bad(skin + ': unfocused windows paint no outer shadow',
-        'unfocused=' + unfocused.length + ' with outer layers=' + offenders.length);
-    }
-  }
-
-  if (SELF_TEST) {
-    /* Replay the pre-fix CSS: the measurement must go red, otherwise the gate is
-       blind and every green above is worthless. */
-    const legacy = {};
-    for (const skin of SKINS) {
-      legacy[skin] = await measure(skin, 6, true);
-      console.log('MUTATION | ' + skin + ' legacy shadow n=6 | darkening=' + legacy[skin].darkening);
-    }
-    for (const skin of SKINS) {
-      const delta = Math.round((legacy[skin].darkening - results[skin][1].darkening) * 10) / 10;
-      if (delta > DARK_DELTA_MAX) ok('self-test catches the pre-fix shadow (' + skin + ')', 'delta=' + delta);
-      else bad('self-test catches the pre-fix shadow (' + skin + ')', 'delta=' + delta + ' did not exceed ' + DARK_DELTA_MAX);
-    }
-  }
-
   if (!pageErrors.length) ok('no page exceptions');
   else bad('no page exceptions', pageErrors.slice(0, 2).join(' | '));
 } catch (error) {
@@ -352,7 +290,9 @@ try {
 }
 
 const failed = checks.filter((one) => !one[0]);
-writeFileSync(join(HERE, '..', '..', '..', 'output', '_probe', 'window-shadow-last.json'),
+const out = join(ROOT, '..', '..', 'output', '_probe');
+mkdirSync(out, { recursive: true });
+writeFileSync(join(out, 'window-shadow-last.json'),
   JSON.stringify({ checks: checks, results: results, selfTest: SELF_TEST }, null, 1));
 console.log('checks: PASS ' + (checks.length - failed.length) + ' / FAIL ' + failed.length);
 process.exit(failed.length ? 1 : 0);

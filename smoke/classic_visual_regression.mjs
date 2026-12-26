@@ -1,50 +1,15 @@
 #!/usr/bin/env node
 /**
- * AC-05 classic visual regression: compare the 0.5.2 baseline build with the
- * current build, pixel by pixel, in three viewports and two desk states.
- *
- * STATUS: ACTIVE (task-10 closed). The threshold was set from a measured run on
- * the frozen anchor, not guessed: with one shared pre-seeded "existing classic
- * workspace", the fixed clock/random and the delayed modals settled, both
- * 1440x960 and 787x627 measured 0.0000% (0 pixels) of difference over the two
- * desk states. DIFF_THRESHOLD_PERCENT is 0.01% noise margin; the two reverse
- * mutations must exceed it by orders of magnitude.
- *
- * Plan:
- *   1. baseline page = `git show HEAD:.../plugin/client.js` (read-only, written to
- *      %TEMP%; never committed), current page = plugin/client.js;
- *   2. same CDP skeleton as smoke/page_e2e.mjs (headless Edge/Chrome, profile in
- *      %TEMP%, removed afterwards);
- *   3. fixed clock + fixed Math.random; the same host snapshot (an existing
- *      classic workspace) is injected into BOTH variants so the first screen
- *      cannot differ because of first-run UI; the skin chooser and the tour are
- *      closed and the fixture is verified quiet before any pixel is taken;
- *   4. three viewports (1440x960 / 787x627 / 420x820), two states each (empty
- *      desk, stickies + notes open); 420 is a contract assertion (windows inside
- *      the viewport, title bars reachable, no horizontal overflow), not pixel
- *      equality;
- *   5. per pair: decode both PNGs (no third-party deps), print the percentage of
- *      differing pixels and the top five 32x32 regions, FAIL when over threshold
- *      and write the diff image into output/_probe/classic-diff/;
- *   6. a fixed-clock/fixed-seed page fingerprint (tokens + key geometry) is the
- *      second, independent signal.
- *
- * Usage (from the project directory):
- *   node smoke/classic_visual_regression.mjs --plan            # plan only, no browser
- *   node smoke/classic_visual_regression.mjs                   # real run (needs a browser)
- *   node smoke/classic_visual_regression.mjs --fingerprint-only
- *   node smoke/classic_visual_regression.mjs --narrow-contract
- *   node smoke/classic_visual_regression.mjs --measure-only     # data, not a verdict
- *
- * Reverse audit (07 §4; raw output in receipts/K7-classic-visual.md):
- *   --mutate=modern-leak-bare-rule   add a bare `.dock { padding: 9px }` rule so it
- *                                    also hits classic -> must point at red pairs
- *   --mutate=classic-tint-2pct       shift one classic paper tone by ~2% -> must
- *                                    point at red pairs
- *   A mutation whose anchor no longer exists FAILs with `mutation did not apply`
- *   instead of silently proving nothing.
- *
- * No third-party dependencies, no absolute paths in the repo, explicit UTF-8.
+ * Classic single-view consistency: compare a directly opened app to the same app
+ * after a real dock round trip. Both use a fixed clock, seed and host snapshot.
+ * Use --baseline-ref=<git-ref> to compare with a known single-view release instead
+ * of the current build's direct route. Pre-redesign floating windows are not a
+ * valid pixel reference. Three sizes check actual app isolation and dock reach;
+ * the two larger sizes also compare pixels, and all sizes compare fingerprints.
+ * --plan prints the plan only. --measure-only reports data, not a verdict.
+ * --fingerprint-only and --narrow-contract omit screenshots. --keep-shots keeps
+ * the temporary captures. --mutate=modern-leak-bare-rule or classic-tint-2pct
+ * applies a deliberate CSS defect only on the round-trip side.
  */
 import { execFileSync, spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -74,30 +39,14 @@ const MUTATE = ((process.argv.find((one) => one.indexOf('--mutate=') === 0)) || 
    当前 client.js 与它不一致就直接 FAIL 并打印期望/实际，不继续产出误导性的对照结论。 */
 const EXPECT_BUILD = ((process.argv.find((one) => one.indexOf('--expect-build=') === 0)) || '').slice('--expect-build='.length);
 
-/* ---------- 判定阈值（实测依据见 receipts/K7-classic-visual.md） ----------
-   冻结锚 776f366d1a85d3d5 上，干净夹具（同一份预置工作区 + 关掉选择页/导览 +
-   固定时钟/随机 + 几何稳定窗）在 1440x960 与 787x627 两种桌面状态下实测
-   **0.000000%（0 像素；连 PIXEL_TOLERANCE=0 都是 0 像素）**，且两轮一致 ——
-   同一机器上经典渲染是逐像素确定的。阈值取 0.01%（1440x960 约 138 像素 /
-   787x627 物理 2361x1881 约 444 像素）作抗子像素抖动的噪声余量，比"经典视觉被
-   改动"的信号低两个数量级；两条反向变异（裸规则泄漏 / 经典色偏 2%）用它判红。 */
-const DIFF_THRESHOLD_PERCENT = 0.01; // measured noise 0.000000% on the frozen anchor
-/* 第二道信号（task-10 补充）：固定时钟/种子下把经典的关键令牌与几何序列化成短 hash。 */
-const REQUIRE_FINGERPRINT_MATCH = true;  // --fingerprint-only 模式下按硬信号处理
-/* Lead 裁定（2026-11-03）：1440/787 必须像素等同；420 暂用契约断言，等 420 窗口
-   几何的成因定性后再决定是否也要求像素等同。 */
+// Keep the existing strict noise allowance; do not claim a measured new baseline.
+const DIFF_THRESHOLD_PERCENT = 0.01;
+const REQUIRE_FINGERPRINT_MATCH = true;
 const PIXEL_VIEWPORTS = ['1440x960', '787x627'];
 const CONTRACT_VIEWPORT = '420x820';
-/* 每通道差 > 0 就算"不同像素"：实测同一构建两套页面逐像素相同，容差没有存在必要；
-   留 0 才能让 2% 色偏（每通道 -6）这种小改动也有判定力。 */
 const PIXEL_TOLERANCE = 0;
-const REGION_GRID = 32;              // 32x32 区域用于前五差异报告
-const BASE_REF = 'HEAD';             // 0.6.0 打 tag 后改成 tag；当前 HEAD = 0.5.2 发布提交
-/* ---------- 共同夹具：一份"已存在的老工作区" ----------
-   两种构建都必须看到同一份数据、同一套模态收尾，否则像素差会被第一屏的
-   导览卡片/只读提示/首次提示卡污染（实测污染时 1440x960/desktop 差 1.1%，
-   干净后 0.0000%）。工作区不带 prefs.skin / meta.skinPromptVersion：
-   0.5.2 与 0.6.0 都把它当"老用户工作区"。 */
+const REGION_GRID = 32;
+const BASE_REF = (process.argv.find((arg) => arg.startsWith('--baseline-ref=')) || '').slice('--baseline-ref='.length);
 const FIXTURE_STAMP = 4102444800000;
 const FIXTURE_SNAPSHOT = {
   format: 'paper-os/workspace',
@@ -113,7 +62,7 @@ const FIXTURE_SNAPSHOT = {
   },
   nodes: [], stickies: [], tasks: [], prompts: [],
 };
-const FIXTURE_BOOT = '<' + 'script>window.__SCHEDULE_HOST_MODE__=true;window.__SCHEDULE_HOST_SNAPSHOT__='
+const FIXTURE_BOOT = '<' + 'script>try{localStorage.clear();sessionStorage.clear();}catch(e){}window.__SCHEDULE_HOST_MODE__=true;window.__SCHEDULE_HOST_SNAPSHOT__='
   + JSON.stringify(FIXTURE_SNAPSHOT).replace(/</g, '\\u003c') + ';<' + '/script>';
 
 const VIEWPORTS = [
@@ -122,8 +71,8 @@ const VIEWPORTS = [
   { id: '420x820', width: 420, height: 820, scale: 3 },
 ];
 const STATES = [
-  { id: 'desktop', windows: [] },
-  { id: 'stickies-notes', windows: ['stickies', 'notes'] },
+  { id: 'stickies', away: 'calendar' },
+  { id: 'notes', away: 'prompts' },
 ];
 const VARIANTS = ['baseline', 'current'];
 
@@ -134,8 +83,8 @@ const CANDIDATES = [
 ];
 
 const PLAN = {
-  purpose: 'AC-05 classic visual regression vs the 0.5.2 baseline build',
-  baseline: 'git show ' + BASE_REF + ':.../plugin/client.js',
+  purpose: 'classic direct view vs returning through the dock',
+  baseline: BASE_REF || 'direct route in this build',
   viewports: VIEWPORTS.map((one) => one.id),
   states: STATES.map((one) => one.id),
   fixtures: ['data-skin=classic', 'shared host snapshot (existing classic workspace)', 'chooser closed', 'tour closed', 'fixed clock', 'fixed Math.random', 'geometry stable window'],
@@ -185,7 +134,7 @@ function readBaselineClient() {
 }
 
 const currentText = readFileSync(CLIENT, 'utf8');
-const baselineText = readBaselineClient();
+const baselineText = BASE_REF ? readBaselineClient() : currentText;
 const pages = { baseline: decodePage(baselineText), current: decodePage(currentText) };
 
 /* Reverse-audit mutations: applied to the CURRENT page only, in memory, written to
@@ -194,8 +143,8 @@ const pages = { baseline: decodePage(baselineText), current: decodePage(currentT
 function mutateCurrentPage(text) {
   if (MUTATE === 'modern-leak-bare-rule') {
     /* 现代块里的裸规则本来只该给 modern；泄漏成经典也生效 = 经典被现代 CSS 污染。
-       两条作用于不同视口都可见的部件（应用坞 + 顶栏），避免“只抓宽视口”。 */
-    return text.replace('</style>', '.dock { padding: 9px; }\n.topbar { background-color: #f9fafb; }\n</style>');
+       两条作用于不同视口都可见的部件（应用坞 + 保存按钮），避免“只抓宽视口”。 */
+    return text.replace('</style>', '#stage #dock { padding: 9px!important; }\n#stage #save-pill { background: #adbfcc!important; }\n</style>');
   }
   if (MUTATE === 'classic-tint-2pct') {
     /* 经典桌面渐变的收尾色偏 2%（#f1f3f5 -> #ebedef，每通道 -6）：
@@ -211,7 +160,7 @@ if (MUTATE) {
 }
 
 const FINGERPRINTS = {
-  baseline: { bytes: Buffer.byteLength(baselineText), sha256: createHash('sha256').update(baselineText).digest('hex').slice(0, 16) },
+  baseline: { ref: BASE_REF || 'direct route', bytes: Buffer.byteLength(baselineText), sha256: createHash('sha256').update(baselineText).digest('hex').slice(0, 16) },
   current: { bytes: Buffer.byteLength(currentText), sha256: createHash('sha256').update(currentText).digest('hex').slice(0, 16) },
   mutate: MUTATE || null,
 };
@@ -468,7 +417,7 @@ const waitReady = async () => {
       continue;
     }
     hidden = 0;
-    if (await ev('!!window.__PAPER_OS_READY__')) return true;
+    if (await ev('!window.__leaving && !!window.__PAPER_OS_READY__')) return true;
   }
   return false;
 };
@@ -541,12 +490,12 @@ const GEOMETRY_SAMPLE = function () {
     return [Math.round(rect.left), Math.round(rect.top), Math.round(rect.width), Math.round(rect.height)];
   }
   var wins = [];
-  var list = document.querySelectorAll('.window');
+  var list = document.querySelectorAll('.desk-view[data-app-id]:not([hidden]):not([inert])');
   for (var i = 0; i < list.length; i += 1) {
     var one = list[i].getBoundingClientRect();
     wins.push([Math.round(one.left), Math.round(one.top), Math.round(one.width), Math.round(one.height)].join(','));
   }
-  return { topbar: box('.topbar'), dock: box('.dock'), dayCard: box('.day-card'), windows: wins, viewport: [root.clientWidth, root.clientHeight] };
+  return { dock: box('#dock'), dayCard: box('#day-card'), views: wins, activeView: document.getElementById('stage').dataset.view, viewport: [root.clientWidth, root.clientHeight] };
 };
 const waitStableGeometry = async (need, limit) => {
   const want = need || 3;
@@ -601,7 +550,7 @@ const collectFingerprint = function () {
     var buttonRect = buttons[i].getBoundingClientRect();
     dockButtons.push(Math.round(buttonRect.width) + 'x' + Math.round(buttonRect.height));
   }
-  var windows = document.querySelectorAll('.window');
+  var windows = document.querySelectorAll('.desk-view[data-app-id]:not([hidden]):not([inert])');
   var windowBoxes = [];
   for (var w = 0; w < windows.length; w += 1) {
     var windowRect = windows[w].getBoundingClientRect();
@@ -610,60 +559,45 @@ const collectFingerprint = function () {
   return {
     skin: root.getAttribute('data-skin') || '',
     theme: root.getAttribute('data-theme') || '',
-    tokens: { paper: token('--paper'), ink: token('--ink'), radiusWin: token('--radius-win'), dockHeight: token('--dock-height') },
+    tokens: { paper: token('--paper'), ink: token('--ink'), desk: token('--desk-b'), dockHeight: token('--dock-height') },
     fonts: { serif: token('--font-serif'), hand: token('--font-hand') },
-    topbar: box('.topbar'),
+    activeView: document.getElementById('stage').dataset.view,
+    gear: box('#settings-btn'), save: box('#save-pill'),
     dock: box('.dock'),
     dayCard: box('.day-card'),
-    windows: windowBoxes,
+    views: windowBoxes,
     dockButtons: dockButtons.join('|')
   };
 };
 const fingerprintHash = (value) => createHash('sha256').update(JSON.stringify(value)).digest('hex').slice(0, 16);
 
-/* 420x820 契约：窗口完整落在视口/工作区内、标题栏可点、页面没有横向溢出。
-   不判像素（窄视口允许“把越界窗口收进来”这种必要改动，但必须成因可解释）。 */
-const evaluateNarrowContract = function () {
-  var root = document.documentElement;
-  var P = window.PaperOS;
-  var area = (P.wm && P.wm.getWorkArea) ? P.wm.getWorkArea() : null;
-  var viewportW = root.clientWidth;
-  var viewportH = root.clientHeight;
-  var boxes = [];
-  var list = document.querySelectorAll('.window');
-  for (var i = 0; i < list.length; i += 1) {
-    var rect = list[i].getBoundingClientRect();
-    boxes.push({ left: Math.round(rect.left), top: Math.round(rect.top), right: Math.round(rect.right), bottom: Math.round(rect.bottom), w: Math.round(rect.width), h: Math.round(rect.height) });
-  }
-  var outsideViewport = boxes.filter(function (box) {
-    return box.left < -1 || box.top < -1 || box.right > viewportW + 1 || box.bottom > viewportH + 1;
-  }).length;
-  var withinArea = area ? boxes.every(function (box) {
-    return box.left >= area.x - 1 && box.top >= area.y - 1 && box.right <= area.x + area.w + 1 && box.bottom <= area.y + area.h + 1;
-  }) : null;
-  var bars = document.querySelectorAll('.window__titlebar');
-  var titlebarsVisible = true;
-  for (var b = 0; b < bars.length; b += 1) {
-    var bar = bars[b].getBoundingClientRect();
-    if (bar.left < -1 || bar.right > viewportW + 1 || bar.top < -1 || bar.bottom > viewportH + 1) titlebarsVisible = false;
-  }
-  var overflowX = Math.round(root.scrollWidth - root.clientWidth);
-  var overflowY = Math.round(root.scrollHeight - root.clientHeight);
-  /* workArea 是“窗口可以停靠的区域”，经典窗口允许自由摆放，因此它只作为信息打印，
-     不作为判据；判据是：不越出视口、标题栏可点、页面无横向溢出。 */
-  /* 空桌面没有窗口可裁，契约只要求不溢出；有窗口时再要求都在视口内。 */
-  var pass = outsideViewport === 0 && titlebarsVisible && overflowX === 0;
-  return {
-    pass: pass,
-    viewport: { w: viewportW, h: viewportH },
-    windows: boxes,
-    workArea: area,
-    outsideViewport: outsideViewport,
-    withinWorkArea: withinArea,
-    titlebarsVisible: titlebarsVisible,
-    overflowX: overflowX,
-    overflowY: overflowY
-  };
+// Assert the actual shell on both routes; identical broken pages must not pass.
+const evaluateViewContract = function (expected, away, roundTrip) {
+  const root = document.documentElement;
+  const stage = document.getElementById('stage');
+  const views = Array.from(stage.querySelectorAll('.desk-view[data-app-id]'));
+  const view = views.find((v) => v.dataset.appId === expected);
+  const body = view && view.querySelector('.window__body');
+  const dock = document.getElementById('dock').getBoundingClientRect();
+  const day = document.getElementById('day-card').getBoundingClientRect();
+  const rect = body && body.getBoundingClientRect();
+  const controls = Array.from(document.querySelectorAll('#dock [data-dock-app],#dock [data-testid=dock-home],#dock #settings-btn,#dock #save-pill'));
+  const reachable = controls.length === 8 && controls.every((el) => {
+    const r = el.getBoundingClientRect();
+    return r.width > 0 && r.height > 0 && r.left >= -1 && r.right <= innerWidth + 1 && r.bottom <= innerHeight + 1
+      && el.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2));
+  });
+  const isolated = views.every((el) => el === view ? !el.hidden && !el.inert : el.hidden && el.inert && !el.getClientRects().length);
+  const cached = !roundTrip || views.some((v) => v.dataset.appId === away && v.hidden && v.inert);
+  const expectedDay = expected === 'stickies' && innerWidth > 900;
+  const fits = !!rect && rect.width > innerWidth / 2 && rect.height > innerHeight / 2 && rect.left >= -1 && rect.top >= -1
+    && rect.right <= innerWidth + 1 && rect.bottom <= dock.top + 1 && (!expectedDay || rect.right <= day.left + 1);
+  const overflowX = root.scrollWidth - root.clientWidth;
+  const pass = root.dataset.skin === 'classic' && stage.dataset.view === expected && isolated && cached && reachable && fits
+    && (day.width > 0) === expectedDay && overflowX === 0 && body.children.length > 0
+    && !document.querySelector('.window,#topbar,.window__titlebar,.window__load-error');
+  return { pass, viewport: [innerWidth, innerHeight], stage: stage.dataset.view, expected, isolated, cached, reachable, fits, overflowX,
+    day: day.width, rect: rect && [rect.left, rect.top, rect.width, rect.height], dockTop: dock.top };
 };
 
 await send('Page.enable');
@@ -684,6 +618,7 @@ for (const variant of VARIANTS) {
       });
       /* 上一页可能留下 journal/缓存：先落定并清掉，再导航（host 快照才会被采用）。 */
       await resetStorage();
+      await ev('window.__leaving = true');
       await send('Page.navigate', { url: pathToFileURL(pageFiles[variant]).href });
       const ready = await waitReady();
       if (!ready) { results.push({ variant, viewport: viewport.id, state: state.id, error: 'never ready' }); continue; }
@@ -695,14 +630,19 @@ for (const variant of VARIANTS) {
         results.push({ variant, viewport: viewport.id, state: state.id, error: 'fixture not settled', fixture });
         continue;
       }
-      await run(function () {
-        document.documentElement.setAttribute('data-skin', 'classic');
-        return true;
-      });
-      if (state.windows.length) await runWith(function (ids) {
-        ids.forEach(function (id) { window.PaperOS.wm.open(id); });
-        return true;
-      }, [state.windows]);
+      const route = await runWith(function (expected, away, roundTrip) {
+        const stage = document.getElementById('stage');
+        function click(id) { document.querySelector('[data-testid="dock-' + id + '"]').click(); }
+        if (expected !== 'stickies') click(expected);
+        const first = stage.dataset.view;
+        const original = stage.querySelector('.desk-view[data-app-id="' + expected + '"]');
+        if (roundTrip) {
+          click(away);
+          if (stage.dataset.view !== away || !original.inert) return false;
+          click(expected);
+        }
+        return first === expected && stage.dataset.view === expected && original.isConnected && !original.inert;
+      }, [state.id, state.away, variant === 'current']);
       const stable = await waitStableGeometry(3, 40);
       if (!stable.ok) console.log('INFO | geometry did not settle | ' + viewport.id + '/' + state.id + ' | ' + variant);
       const idle = await waitAnimationsIdle(40);
@@ -710,9 +650,14 @@ for (const variant of VARIANTS) {
       const fingerprint = await run(collectFingerprint);
       const hash = fingerprintHash(fingerprint);
       console.log('PAGE-FINGERPRINT ' + JSON.stringify({ variant, viewport: viewport.id, state: state.id, hash }));
-      const contract = (viewport.id === CONTRACT_VIEWPORT) ? await run(evaluateNarrowContract) : null;
-      if (contract && (NARROW_CONTRACT_ONLY || state.id === 'stickies-notes')) {
-        console.log('NARROW-CONTRACT ' + JSON.stringify({ variant, viewport: viewport.id, state: state.id, narrow: contract }));
+      const contract = await runWith(evaluateViewContract, [state.id, state.away, variant === 'current']);
+      const valid = route === true && stable.ok && idle && contract && contract.pass && !fingerprint.__err;
+      console.log((valid ? 'PASS' : 'FAIL') + ' | view contract ' + variant + ' ' + viewport.id + '/' + state.id
+        + ' | ' + JSON.stringify({ route, contract, stable, idle }));
+      if (!valid) {
+        results.push({ variant, viewport: viewport.id, state: state.id, error: 'view contract failed', contract });
+        if (scriptId) await send('Page.removeScriptToEvaluateOnNewDocument', { identifier: scriptId });
+        continue;
       }
       let frame = null;
       if (!FINGERPRINT_ONLY && !NARROW_CONTRACT_ONLY) {
@@ -764,14 +709,7 @@ writeFileSync(fingerprintFile, JSON.stringify({
 console.log('FINGERPRINT-ARTIFACT ' + JSON.stringify({ file: 'output/_probe/classic-diff/fingerprint-' + currentSha + '.json', build: currentSha }));
 
 if (NARROW_CONTRACT_ONLY) {
-  let narrowFailures = 0;
-  for (const variant of VARIANTS) {
-    const entries = results.filter((one) => one.variant === variant && one.contract);
-    const narrow = entries.length ? entries[entries.length - 1].contract : null;
-    if (!narrow) { console.log('FAIL | narrow contract ' + variant + ' | no measurement'); narrowFailures += 1; continue; }
-    console.log((narrow.pass ? 'PASS' : 'FAIL') + ' | narrow contract ' + variant + ' | ' + JSON.stringify({ viewport: narrow.viewport, windows: narrow.windows, workArea: narrow.workArea, outsideViewport: narrow.outsideViewport, withinWorkArea: narrow.withinWorkArea, titlebarsVisible: narrow.titlebarsVisible, overflowX: narrow.overflowX }));
-    if (!narrow.pass) narrowFailures += 1;
-  }
+  const narrowFailures = results.filter((one) => one.viewport === CONTRACT_VIEWPORT && (one.error || !one.contract || !one.contract.pass)).length;
   console.log('classic visual narrow contract: variants ' + VARIANTS.length + ' / FAIL ' + narrowFailures);
   ws.close();
   browser.kill();
@@ -807,7 +745,7 @@ for (const viewport of VIEWPORTS) {
       const left = baseline.contract;
       const right = current.contract;
       const ok = !!(left && right && left.pass && right.pass);
-      console.log((ok ? 'PASS' : 'FAIL') + ' | narrow contract ' + label + ' | ' + JSON.stringify({ baseline: left && { pass: left.pass, windows: left.windows, workArea: left.workArea, overflowX: left.overflowX }, current: right && { pass: right.pass, windows: right.windows, workArea: right.workArea, overflowX: right.overflowX } }));
+      console.log((ok ? 'PASS' : 'FAIL') + ' | narrow contract ' + label + ' | ' + JSON.stringify({ baseline: left, current: right }));
       pairResults.push({ pair: label, kind: 'narrow-contract', pass: ok });
       if (!ok) failures += 1;
       continue;

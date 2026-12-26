@@ -58,8 +58,11 @@ async function readWorkspace() {
   try {
     const text = await readFile(workspaceFile(), 'utf8');
     const parsed = JSON.parse(text);
-    if (!parsed || typeof parsed !== 'object' || !parsed.snapshot || typeof parsed.snapshot !== 'object') return null;
-    return parsed;
+    if (!parsed || (parsed.snapshot !== null && typeof parsed.snapshot !== 'object') ||
+        (parsed.revision !== undefined && !validBaseRevision(parsed.revision))) {
+      throw new Error('invalid workspace record');
+    }
+    return { ...parsed, revision: parsed.revision ?? 0, savedAt: parsed.savedAt ?? null };
   } catch (error) {
     if (error && error.code === 'ENOENT') return null;
     throw error;
@@ -82,62 +85,10 @@ async function renameWithRetry(from, to) {
   throw last;
 }
 
-/**
- * Before the first write that changes the stored schema version, keep the old
- * file as workspace.v<old>.backup.json. This is schema-agnostic on purpose: the
- * host must not learn the workspace schema, it only has to make rollback and
- * recovery possible when a user upgrades the plugin.
- */
-async function backupOnVersionChange(nextVersion) {
-  const file = workspaceFile();
-  let previous;
-  try {
-    previous = JSON.parse(await readFile(file, 'utf8'));
-  } catch (error) {
-    if (error && error.code === 'ENOENT') return null;
-    return null;
-  }
-  const oldVersion = previous && previous.snapshot ? previous.snapshot.version : undefined;
-  if (oldVersion === undefined || oldVersion === nextVersion) return null;
-  const backup = join(dirname(file), 'workspace.v' + String(oldVersion) + '.backup.json');
-  try {
-    await writeFile(backup, JSON.stringify(previous), { encoding: 'utf8', flag: 'wx' });
-    return backup;
-  } catch (error) {
-    // EEXIST: an earlier backup of that version is already the authoritative one.
-    if (error && error.code === 'EEXIST') return backup;
-    return null;
-  }
-}
-
-/**
- * Keep the immediately previous file as workspace.prev.json before every write.
- * The versioned backup only fires when the schema moves; this one also covers
- * same-version overwrites (external edits, a reinstall, a bad import), which is
- * exactly the case where a rejected snapshot used to vanish without a copy.
- */
-async function keepPreviousFile() {
-  const file = workspaceFile();
-  try {
-    const previous = await readFile(file, 'utf8');
-    if (!previous.trim()) return null;
-    const target = join(dirname(file), 'workspace.prev.json');
-    await writeFile(target, previous, 'utf8');
-    return target;
-  } catch (error) {
-    if (error && error.code === 'ENOENT') return null;
-    return null;
-  }
-}
-
-async function writeWorkspace(snapshot) {
-  const file = workspaceFile();
-  await mkdir(dirname(file), { recursive: true });
-  await backupOnVersionChange(snapshot && snapshot.version);
-  await keepPreviousFile();
+async function atomicWrite(file, text) {
   const temp = file + '.' + process.pid + '.' + Date.now() + '.tmp';
   try {
-    await writeFile(temp, JSON.stringify({ savedAt: Date.now(), snapshot }), 'utf8');
+    await writeFile(temp, text, 'utf8');
     await renameWithRetry(temp, file);
   } catch (error) {
     await rm(temp, { force: true });
@@ -145,11 +96,76 @@ async function writeWorkspace(snapshot) {
   }
 }
 
+// A failed backup aborts the mutation, including clear. A tombstone carries the
+// next revision across a clear/restart so a stale tab cannot resurrect old data.
+async function writeWorkspace(snapshot, previous) {
+  const file = workspaceFile();
+  const dir = dirname(file);
+  await mkdir(dir, { recursive: true });
+  if (previous?.snapshot) {
+    const text = await readFile(file, 'utf8');
+    const version = previous.snapshot.version;
+    if (snapshot && version !== snapshot.version) {
+      const backup = join(dir, `workspace.v${version}.backup.json`);
+      try {
+        const existing = JSON.parse(await readFile(backup, 'utf8'));
+        if (existing?.snapshot?.version !== version) throw new Error('invalid schema backup');
+      } catch (error) {
+        if (error.code !== 'ENOENT') throw error;
+        await atomicWrite(backup, text);
+      }
+    }
+    await atomicWrite(join(dir, 'workspace.prev.json'), text);
+  }
+  const saved = { revision: (previous?.revision ?? 0) + 1, savedAt: Date.now() };
+  await atomicWrite(file, JSON.stringify({ ...saved, snapshot }));
+  return saved;
+}
+
+/* Every compare-and-swap operation runs through this queue. The file rename is
+   atomic, but a read/compare/write pair is not; serialising here prevents two
+   concurrent Host requests from both accepting the same baseRevision. */
+let workspaceQueue = Promise.resolve();
+function withWorkspaceLock(operation) {
+  const next = workspaceQueue.then(operation, operation);
+  workspaceQueue = next.catch(() => {});
+  return next;
+}
+
+function validBaseRevision(value) {
+  return Number.isSafeInteger(value) && value >= 0 && value < Number.MAX_SAFE_INTEGER;
+}
+
+function dayKey(value) {
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return null;
+  const date = new Date(value + 'T00:00:00Z');
+  return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value ? value : null;
+}
+
+function patchTaskDay(snapshot, taskId, day, done) {
+  if (!snapshot || !Array.isArray(snapshot.tasks) || typeof taskId !== 'string' || !taskId.trim()) return null;
+  const key = dayKey(day);
+  if (!key || typeof done !== 'boolean') return null;
+  const matches = snapshot.tasks.filter((candidate) => candidate?.id === taskId);
+  const task = matches[0];
+  if (matches.length !== 1 || !dayKey(task.date) || !Array.isArray(task.doneOn)) return null;
+  if (task.repeat === 'daily') {
+    if (key < task.date || (task.resolvedAt > 0 && !task.doneOn.includes(key))) return null;
+  } else if (task.repeat !== 'once' || task.date !== key) return null;
+  if (done && !task.doneOn.includes(key)) task.doneOn.push(key);
+  if (!done) task.doneOn = task.doneOn.filter((item) => item !== key);
+  task.doneOn.sort();
+  task.updatedAt = Date.now();
+  if (snapshot.meta) snapshot.meta.updatedAt = task.updatedAt;
+  return snapshot;
+}
+
 function validSnapshot(snapshot) {
   return !!snapshot
     && typeof snapshot === 'object'
     && snapshot.format === 'paper-os/workspace'
-    && typeof snapshot.version === 'number';
+    && Number.isSafeInteger(snapshot.version) && snapshot.version >= 1 && snapshot.version <= 7
+    && Array.isArray(snapshot.nodes) && Array.isArray(snapshot.tasks) && Array.isArray(snapshot.stickies);
 }
 
 export function apply(ctx) {
@@ -263,23 +279,20 @@ export function apply(ctx) {
 
   ctx.effect(() => register({
     path: ROUTE,
-    methods: ['GET', 'POST', 'DELETE'],
+    methods: ['GET', 'POST', 'PATCH', 'DELETE'],
     requestBody: 'buffered',
     fetch: async (request) => {
       try {
         if (request.method === 'GET') {
-          const record = await readWorkspace();
+          const record = await withWorkspaceLock(readWorkspace);
           return json({
             ok: true,
             snapshot: record ? record.snapshot : null,
             savedAt: record ? record.savedAt : null,
+            revision: record?.revision ?? 0,
           });
         }
-        if (request.method === 'DELETE') {
-          await rm(workspaceFile(), { force: true });
-          return json({ ok: true, cleared: true });
-        }
-        if (request.method === 'POST') {
+        if (['DELETE', 'POST', 'PATCH'].includes(request.method)) {
           const text = await request.text();
           if (Buffer.byteLength(text, 'utf8') > MAX_BYTES) {
             return json({ ok: false, error: 'workspace is too large' }, 413);
@@ -290,11 +303,33 @@ export function apply(ctx) {
           } catch (error) {
             return json({ ok: false, error: 'invalid json' }, 400);
           }
-          if (!body || !validSnapshot(body.snapshot)) {
-            return json({ ok: false, error: 'invalid workspace snapshot' }, 400);
-          }
-          await writeWorkspace(body.snapshot);
-          return json({ ok: true, savedAt: Date.now() });
+          if (!validBaseRevision(body?.baseRevision)) return json({ ok: false, error: 'invalid baseRevision' }, 400);
+          return await withWorkspaceLock(async () => {
+            const current = await readWorkspace();
+            const currentRevision = current?.revision ?? 0;
+            if (body.baseRevision !== currentRevision) {
+              return json({ ok: false, error: 'workspace revision conflict', revision: currentRevision }, 409);
+            }
+            if (current?.snapshot && !validSnapshot(current.snapshot)) {
+              return json({ ok: false, error: 'stored workspace is read-only' }, 422);
+            }
+            if (request.method === 'DELETE') {
+              return json({ ok: true, cleared: true, ...await writeWorkspace(null, current) });
+            }
+            let snapshot = body.snapshot;
+            if (request.method === 'PATCH') {
+              if (body.snapshot !== undefined) return json({ ok: false, error: 'snapshot is not accepted for PATCH' }, 400);
+              snapshot = current?.snapshot;
+              snapshot = patchTaskDay(snapshot, body.taskId, body.day, body.done);
+              if (!snapshot) return json({ ok: false, error: 'invalid task patch' }, 400);
+            } else if (!validSnapshot(snapshot)) {
+              return json({ ok: false, error: 'invalid workspace snapshot' }, 400);
+            }
+            const { revision, savedAt } = await writeWorkspace(snapshot, current);
+            return request.method === 'PATCH'
+              ? json({ ok: true, snapshot, revision, savedAt })
+              : json({ ok: true, revision, savedAt });
+          });
         }
         return json({ ok: false, error: 'method not allowed' }, 405);
       } catch (error) {

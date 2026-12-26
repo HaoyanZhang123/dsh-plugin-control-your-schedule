@@ -59,12 +59,8 @@ BASE_REMOVED = {
     "file cabinet app id": "id: 'files'",
     "old double-click copy": "双击纸页开始",
     "old left-entry copy": "打开左边一张纸",
-    # 这里原本还有一项 "window control buttons": "data-win-action"：历史上经典桌面
-    # 不该有窗口控制按钮，所以用全文子串否定。K2 按 04 §1 把标题栏「收好/关闭」补回来
-    # （DOM 契约在 task-6 第 2 步落成 K7_EXPECTED 的三条正向 needle），01 §5 的裁决是
-    # "不改名躲避，改门禁适用范围"：从此按**皮肤作用域**验证——经典侧由
-    # html:not([data-skin="modern"]) .window__controls { display: none; } 隐藏，
-    # 由 page_e2e 的 computed-display 与真机行为断言守，不再用全文子串否定。
+    "floating window markup": "el.className = 'window';",
+    "desktop click dismiss": "bindDesktopDismiss",
     "dock caption": "点击图标打开应用",
     "desk focus placeholder": "选择底部应用开始",
     "desk intro caption": "从底部应用坞打开应用",
@@ -97,8 +93,8 @@ BASE_EXPECTED = {
     "fixed right calendar rail": "right: 18px;",
     "uniform surface radius": "--radius-win: 18px;",
     "dialog radius": ".paper-dialog,",
-    "window paper layers removed": ".window::before,",
-    "delete palette action": "关闭当前窗口",
+    "double-click sticky creation": "ctx.on(board, 'dblclick'",
+    "today summary only shows actionable tasks": "pending.slice(0, 3)",
     "command section panel": "data-section-panel=\"commands\"",
     "command section nav button": "data-section=\"commands\"",
     "command list is the shell's single source": "P.commands = {",
@@ -106,9 +102,11 @@ BASE_EXPECTED = {
     "dock order preference": "dockOrder: []",
     "dock reordering entry": "function commitDockOrder(ids)",
     "settings icon is a gear": "M19.1 12a7 7 0 0 0-.1-1.2l2-1.5",
-    "desktop click dismiss": "bindDesktopDismiss",
     "page version placeholder": "__PAGE_VERSION__",
-    "schema is v6": "P.schemaVersion = 6;",
+    "schema is v7": "P.schemaVersion = 7;",
+    "v7 migration step": "6: function v6ToV7(raw)",
+    "navigation source guard": "event.source !== window.parent || event.origin !== parentOrigin",
+    "desk link return": "links.locate(data.target)",
     "note block model": "/* @blocks-begin */",
     "note blocks are validated": "function normalizeNoteBlocks(raw)",
     "note blocks project to content": "function noteBlocksText(blocks)",
@@ -126,16 +124,16 @@ BASE_EXPECTED = {
     "recurring resolution": "function resolveTask(id)",
     "sticky trash retention": "var TRASH_DAYS = 7;",
     "sticky raise on touch": "P.data.raiseSticky(",
-    "whole-card sticky drag": "if (event.target.closest('.sticky__body, .sticky__swatches, .sticky__del, .sticky__mode')) return;",
+    "whole-card sticky drag excludes controls": "event.target.closest('.sticky__body, .sticky__swatches, button, .paper-chips')",
     "sticky checklist model": "/* @sticky-list-begin */",
     "sticky mode button": 'class="sticky__mode"',
-    "sticky mode survives validation": "mode: P.stickyMode(rawSticky.mode),",
+    "sticky mode survives validation": "mode: stickyModeValue,",
     "theme resolution": "function resolveTheme(mode)",
     "host dark signal": "data-ds-dark-theme",
     "builtin hand font face": "font-family: \"LXGW WenKai\";",
-    "corner toast placement": "placement: 'corner'",
+    "silent success feedback": "var TOAST_ENABLED = false;",
     "almanac table": "var ALMANAC = [",
-    "first open fills work area": "function defaultBounds(app)",
+    "single desktop view": "el.className = 'desk-view'",
     "drawing paging": "function stepGallery(direction)",
     "drawing delete": "function confirmDeleteDrawing()",
     "tutorial tab": 'data-section="tutorial"',
@@ -151,6 +149,9 @@ BASE_EXPECTED = {
 
 # --- K7 (0.5.0) 新增：--self-test 必须逐条把它们在内存里翻面，判定变红并点名 ---
 K7_REMOVED = {
+    "global header": 'id="topbar"',
+    "window action buttons": 'data-win-action="',
+    "window title bar": 'class="window__titlebar"',
     "selected day kicker": "SELECTED DAY · 这一天",
     "prompts title row": "prompts-main__title",
     "prompts rail foot": "prompts-rail__foot",
@@ -190,17 +191,12 @@ K7_EXPECTED = {
     "dock settle entry": "function settleDockOrder(",
     "dock frame entry": "function applyDockFrame(",
     # AC-29 的另一半：旧句已删，新句必须真的在（英文值由 page_e2e / i18n 覆盖）。
-    "tour save sentence": "内容会自动保存。设置 → 数据与备份可以导出备份，也能重新播放这份导览。",
+    "tour save sentence": "内容会自动保存。点底部保存按钮可立即保存。设置 → 数据与备份可以导出工作区。",
     # D-05：无选中态整条 bar 隐藏，探针造不出空库；用源码级断言固化这个分支。
     "prompt bar hides when nothing is selected": "if (refs.bar) refs.bar.hidden = true;",
-    # K2（task-6 第 2 步）：窗口标题栏的收起/关闭入口。DOM 两套皮肤共用，经典由
-    # html:not([data-skin="modern"]) 作用域隐藏（AC-05 不回归）；真机可见性/行为由
-    # page_e2e 的 classic/modern computed-display 与 minimize/close 等价性断言守。
-    # 这里只认 Lead 冻结的字面量，rows 不再用"全文不许出现 data-win-action"的否定判定。
-    "window controls container": 'class="window__controls"',
-    "window minimize control": 'data-win-action="minimize"',
-    "window close control": 'data-win-action="close"',
-    "window controls hidden in classic": 'html:not([data-skin="modern"]) .window__controls {',
+    "default sticky surface": 'data-view="stickies"',
+    "active view routing": 'dataset.view = win.appId',
+    "inactive view layout": '.desk-view[hidden]',
 }
 
 REMOVED = dict(BASE_REMOVED)
@@ -215,7 +211,7 @@ EXPECTED.update(K7_EXPECTED)
 # is not a node any more: it is deliberately dropped from this list instead of
 # being renamed to another selector to keep a check alive.
 STAGE_CONTAINER = "stage"
-STAGE_BLOCKS = ["windows-layer", "day-card", "dock-wrap"]
+STAGE_BLOCKS = ["windows-layer", "day-card", "dock-wrap", "settings-btn", "save-pill"]
 
 
 class _StageNest(HTMLParser):
@@ -251,7 +247,7 @@ def stage_nesting_verdicts(page_text: str) -> tuple[bool, str, str]:
     missing = []
     for name in STAGE_BLOCKS:
         chain = [ident for _, ident in nest.parents.get(name, [])]
-        if STAGE_CONTAINER not in chain:
+        if STAGE_CONTAINER not in chain or (name in ('settings-btn', 'save-pill') and 'dock-wrap' not in chain):
             missing.append(name)
     if missing:
         return False, "DOM nesting: window layer inside #stage", "outside stage: " + ", ".join(missing)
@@ -424,28 +420,12 @@ def main() -> int:
     else:
         bad("app registry", "found: %r" % (app_ids,))
 
-    # --- 整屏判据只有一个：能力查询；鼠标永不整屏 ---
-    # 0.4.2 之前用 max-width 判断整屏，300% 缩放下的桌面面板会被当成手机。
-    # 现在只看 pointer: coarse；尺寸只影响组件内部排版（容器查询 / is-short）。
-    media_count = page.count("@media (pointer: coarse)")
-    if ("var SHEET_QUERY = '(pointer: coarse)';" in page
-            and media_count >= 2
-            and "max-width: 600px" not in page):
-        ok("sheet predicate is capability-only", "JS constant + %d CSS media" % media_count)
+    # Mouse and touch now share one surface. Browser checks measure the actual layout.
+    router = page.split('/* ===== src/js/wm.js ===== */')[-1].split('/* ===== src/js/shell.js ===== */')[0]
+    if all(s in router for s in ('desk-view', 'prefersReducedMotion()', '.inert =', 'aria-hidden', '.hidden =')):
+        ok('desktop navigation', 'single surface, inert background and reduced motion')
     else:
-        bad("sheet predicate is capability-only",
-            "constant/media mismatch (media=%d, size-rule=%s)"
-            % (media_count, "max-width: 600px" in page))
-
-    # --- 矮窗口的可滚动兜底（300% 下面板只有 ~340px 高） ---
-    if ".window.is-short .window__body > *" in page and "is-short', bounds.h <= 420" in page:
-        ok("short windows get a scroll fallback", "is-short class + CSS")
-    else:
-        bad("short windows get a scroll fallback", "class toggling or CSS missing")
-    if "function isSheet()" in page and "function isMobile()" not in page:
-        ok("the sheet predicate is named isSheet", "no isMobile left in the page")
-    else:
-        bad("the sheet predicate is named isSheet", "isMobile still present or isSheet missing")
+        bad('desktop navigation', 'view isolation or reduced motion missing')
 
     # --- 设置分区：五个 id 齐全且按序 ---
     nav_ids = re.findall(r'data-section="([a-z]+)"', page)
@@ -524,6 +504,10 @@ def main() -> int:
 
     if NODE:
         run("host route persistence", [NODE, str(ROOT / "smoke" / "host_route_test.mjs")])
+        for label, script in [('persistence failure recovery', 'persistence_test.mjs'),
+                              ('references in editors', 'references_test.mjs'),
+                              ('DSH workspace and conversation links', 'desk_links_test.mjs')]:
+            run(label, [NODE, str(ROOT / 'smoke' / script)])
     else:
         bad("host route persistence", "node not found")
 
@@ -545,8 +529,8 @@ def main() -> int:
         ok("toast policy: single, short-lived", "one slot, replace-in-place, capped dwell")
 
     # macOS top strip: the frame is inset:0 and DSH's --dsh-frame-top-clearance
-    # travels into the page as --cys-top-clearance, which the page's own top bar
-    # paints. The old "subtract it from the frame height" path must stay gone: it
+    # travels into the desk as --cys-top-clearance, without a header.
+    # The old "subtract it from the frame height" path must stay gone: it
     # pushed the frame down while still asking for height:100% and the clip ate
     # the bottom of the desk's dock.
     client_src = PLUGIN / "src" / "client.src.js"
@@ -555,10 +539,10 @@ def main() -> int:
         bad("macOS top strip is painted by the page", "old frame-offset path is back")
     elif "--cys-top-clearance" not in src_text:
         bad("macOS top strip is painted by the page", "client does not publish --cys-top-clearance")
-    elif "--cys-top-clearance" not in page:
+    elif "var(--cys-top-clearance" not in page:
         bad("macOS top strip is painted by the page", "page does not consume --cys-top-clearance")
     else:
-        ok("macOS top strip is painted by the page", "frame inset:0 + page top bar covers the clearance")
+        ok("macOS top strip is painted by the page", "frame inset:0 + desktop safe area")
 
     # Structural regression guard: the window layer must live inside #stage.
     # A stray closing tag once moved it to page top, hiding every titlebar.
@@ -573,14 +557,20 @@ def main() -> int:
     # --- migration / data-safety contracts ---
     # The page must offer exactly one ingest gate and no bare schema comparisons
     # outside it: a second load path is how "upgrade loses everyone's data" happens.
-    # Four sources call it directly: recovery journal, import, replaceWith, start().
-    # The Host snapshot deliberately funnels through start() instead of carrying a
-    # second version comparison of its own.
-    ingest_calls = page.count("P.ingestWorkspace(")
-    if ingest_calls == 4:
-        ok("all load paths go through ingestWorkspace", "%d call sites" % ingest_calls)
+    # Both candidates are checked before journal recovery. Imports are checked
+    # before image uploads and again after references have been resolved.
+    gates = [('function readRecoveryJournal()', 'record.snapshot'), ('init: async function', 'raw'),
+             ('replaceWith: async function', 'snapshot'), ('async function start()', 'raw'),
+             ('function handleImportFile(file)', 'raw'), ('function handleImportFile(file)', 'split.snapshot')]
+    missing = []
+    for entry, arg in gates:
+        start = page.find(entry)
+        if start < 0 or f'P.ingestWorkspace({arg})' not in page[start:start + 6000]:
+            missing.append(f'{entry}: {arg}')
+    if not missing:
+        ok('all load paths go through ingestWorkspace', 'journal, storage, replacement, boot and import')
     else:
-        bad("all load paths go through ingestWorkspace", "%d call sites (expected 4)" % ingest_calls)
+        bad('all load paths go through ingestWorkspace', ', '.join(missing))
     if "hostSnapshot.version === P.schemaVersion" in page:
         bad("host snapshot has no private version gate", "old equality check is back")
     else:
@@ -738,9 +728,9 @@ def main() -> int:
 
     # --- migration gate ---
     if NODE:
-        run("migration v1 -> v3 keeps every byte", [NODE, str(ROOT / "smoke" / "migrate_test.mjs")])
+        run("workspace migrations to v7", [NODE, str(ROOT / "smoke" / "migrate_test.mjs")])
     else:
-        bad("migration v1 -> v3 keeps every byte", "node not found")
+        bad("workspace migrations to v7", "node not found")
 
     # --- note block model (pure, no browser needed) ---
     if NODE:
@@ -812,21 +802,18 @@ def main() -> int:
     else:
         bad("K3 stickies/boundaries", "node not found")
 
-    # --- AC-05 classic visual regression vs the 0.5.2 baseline (opt-in: browser) ---
-    # 判定阈值由实测噪声定（冻结锚上 1440x960 / 787x627 实测 0.0000%，
-    # 阈值 0.01%），不是 TODO。需要浏览器，所以仍只在 --cdp 分组里跑；
-    # 没有浏览器 / 没有 git 基线时脚本自己 exit 3 → 显式 SKIP，绝不当通过。
+    # Compare the same flat surface before and after navigating away and back.
     visual_regression = ROOT / "smoke" / "classic_visual_regression.mjs"
     if not visual_regression.is_file():
-        bad("classic visual regression vs 0.5.2", "smoke/classic_visual_regression.mjs missing")
+        bad("classic navigation visual regression", "smoke/classic_visual_regression.mjs missing")
     elif "--cdp" not in sys.argv:
         skipped.append("classic visual regression (classic_visual_regression.mjs)")
         print("SKIP | classic visual regression | 原因：未加 --cdp（需要浏览器；不加不算通过）")
     elif NODE:
-        run("classic visual regression vs 0.5.2",
+        run("classic navigation visual regression",
             [NODE, str(visual_regression), "--expect-build=" + GATE_BUILD], timeout=900)
     else:
-        bad("classic visual regression vs 0.5.2", "node not found")
+        bad("classic navigation visual regression", "node not found")
 
     # --- window shadow: the halo must not grow with the window count (0.6.2) ---
     # Every window used to paint its own large soft shadow, so N windows stacked N

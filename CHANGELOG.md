@@ -1,5 +1,55 @@
 # Changelog
 
+## [1.0.0] - 2026-12-26
+
+## 中文
+
+### 新增
+
+- 平面桌面工作台：便签、纸页、日历、画纸和提示词通过底部应用坞切换，取消旧的浮动窗口和顶部栏。
+- 新增工作区/对话关联：支持 `@` 选择、会话跳转、返回来源，以及在关联对话中手动完成日历待办。
+- 新增 9 步可操作新手导览，覆盖应用切换、双击新建、清单、关联、保存和减少动效；导览练习不写入真实记录。
+
+### 优化
+
+- Classic 与 Native Glow 便签统一为自由坐标拖拽，可重叠、置顶并恢复位置。
+- 清单模式与普通便签正文分离：普通模式显示纯文字，切回清单保留勾选状态；旧版 Markdown 清单继续兼容。
+- 应用背景、窄屏布局、动态 viewport、DPR 画布和安全区处理统一优化。
+
+### 修复
+
+- 日历完成项不再插入额外分组标题，完成/结束项直接排在未完成项之后。
+- 修复工作区 revision 冲突、恢复日志、图片导入导出和保存回执边界。
+
+### 重要说明
+
+- 工作区 schema 升至 v7；升级前请备份整个 `control-your-schedule` 数据目录（包括图片）。旧版本插件不认识 v7，不能与新版交替写入。
+- 本版本已通过源码、模型、页面和构建门禁；真实 macOS/Linux DSH、真实安装后的双向会话跳转仍需在目标环境完成最终验收。
+
+## English
+
+### Added
+
+- A flat desk workspace: sticky notes, pages, calendar, drawing paper and prompts now switch through the bottom dock instead of floating windows and a top bar.
+- Workspace and session links: use `@` to choose a target, open a session, return to the source, and manually complete a linked calendar task from the conversation header.
+- A nine-step hands-on tour covers view switching, double-click creation, checklists, links, saving and reduced motion without writing demo records.
+
+### Improved
+
+- Classic and Native Glow now share free-position sticky dragging, overlap and z-order behavior.
+- Checklist state is separate from plain-note display: text mode shows clean text, while switching back to the checklist restores checked items. Legacy Markdown checklist data remains readable.
+- Application surfaces, narrow layouts, dynamic viewport sizing, canvas DPR handling and safe-area behavior were aligned.
+
+### Fixed
+
+- Completed calendar items no longer add a separate group heading; they simply follow unfinished items.
+- Workspace revision conflicts, recovery journals, image import/export failures and save acknowledgements now fail safely.
+
+### Important Notes
+
+- The workspace schema is now v7. Back up the entire `control-your-schedule` data directory, including images, before upgrading. Older plugin versions do not understand v7 and should not write the same workspace.
+- Source, model, page and build gates pass. Final verification on real macOS/Linux DSH installations and an installed end-to-end session jump remains environment-specific.
+
 ## [0.9.0] - 2026-12-24
 
 ### 中文

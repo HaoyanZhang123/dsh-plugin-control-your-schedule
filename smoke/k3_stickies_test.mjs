@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * K3 machine acceptance (task-11): sticky ordering data-compat, keyboard reorder,
+ * K3 machine acceptance (task-11): sticky ordering data-compat, free movement,
  * and the 04 §8 boundary states — as assertions, not screenshots.
  *
  * Runs the built client.js page in headless Edge/Chrome through the same CDP
@@ -10,13 +10,11 @@
  *
  * Reverse audit (07 §4): --mutate=<id> rewrites the decoded page in %TEMP% only.
  *   no-trash-guard       reorderStickies accepts a trashed id      -> invalid-input assertion red
- *   keyboard-no-op       the keyboard reorder call is disabled     -> keyboard assertions red
+ *   keyboard-no-op       the keyboard move call is disabled        -> keyboard assertions red
  *   dock-guard-removed   the dock Ctrl/Cmd guard is deleted        -> dock Ctrl+Alt assertion red
  *   new-sticky-default   new sticky falls back to the 26,26 corner  -> classic new-position assertion red
- *   drag-no-pointer-none the dragged card keeps its own hit target  -> pointer-reorder assertions red
- *   drag-no-user-select   the ordering gesture keeps user-select  -> no-selection assertion red
- *   drag-no-ordering-class the ordering class is never added      -> no-selection assertion red
- *   drag-stuck-ordering  finish() never removes the class         -> cleanup assertion red
+ *   drag-no-save         the dragged card loses its new coordinates -> movement assertions red
+ *   drag-no-user-select  the drag gesture keeps user-select        -> no-selection assertion red
  *
  * Exit 0 only when every assertion passes; exit 3 when no browser is available.
  * No third-party dependencies.
@@ -67,36 +65,18 @@ const enText = enFound ? Buffer.from(enFound[1], 'base64').toString('utf8') : ''
 
 const PAGE_MUTATIONS = {
   'no-trash-guard': (text) => text.replace('if (Number(byId[id].trashedAt) > 0) return null;', ''),
-  /* 键盘重排整体失效：moveStickyByKeyboard 一进来就返回 false（唯一锚点）。 */
   'keyboard-no-op': (text) => text.replace(
-    'function moveStickyByKeyboard(id, delta) {',
-    'function moveStickyByKeyboard(id, delta) { return false;'
+    'function moveStickyByKeyboard(card, key) {',
+    'function moveStickyByKeyboard(card, key) { return;'
   ),
   'new-sticky-default': (text) => text.replace('        var pos = findFreePosition();', '        var pos = { x: 26, y: 26 };'),
-  /* 本轮缺陷的原始形态：拖动开始时不摘掉被拖卡片的命中 → elementFromPoint 永远命中自己，
-     插入线不出现、松手也不排序。删掉这一行后，拖动排序断言必须点名红。 */
-  'drag-no-pointer-none': (text) => text.replace(
-    "            card.el.style.pointerEvents = 'none';\n",
-    ''
-  ),
-  /* 缺陷 B 原始形态①：删掉排序手势期间的 user-select:none CSS 规则。 */
+  'drag-no-save': (text) => text.replace('P.data.updateSticky(card.id, { x: nextX, y: nextY });', ''),
   'drag-no-user-select': (text) => text.replace(
-    'html[data-skin="modern"].is-sticky-ordering,\n'
-    + 'html[data-skin="modern"].is-sticky-ordering .sticky,\n'
-    + 'html[data-skin="modern"].is-sticky-ordering .sticky * {\n'
+    '.sticky-board__inner:has(.sticky.is-dragging) .sticky,\n'
+    + '.sticky-board__inner:has(.sticky.is-dragging) .sticky * {\n'
     + '  user-select: none;\n'
     + '  -webkit-user-select: none;\n'
     + '}',
-    ''
-  ),
-  /* 缺陷 B 原始形态②：不挂 is-sticky-ordering 类（等价没有手势态）。 */
-  'drag-no-ordering-class': (text) => text.replace(
-    "        document.documentElement.classList.add('is-sticky-ordering');\n",
-    ''
-  ),
-  /* 缺陷 B 的"清不干净"形态：finish() 里不摘类 → 松手后手势态残留。 */
-  'drag-stuck-ordering': (text) => text.replace(
-    "          document.documentElement.classList.remove('is-sticky-ordering');\n",
     ''
   ),
   /* 反向审计：删掉坞按钮新增的 Ctrl/Cmd 守卫（唯一上下文锚点）。 */
@@ -266,12 +246,12 @@ const bootPage = async (url, skin) => {
   if (!(await waitReady())) return false;
   await sleep(400);
   await waitAnimationsIdle();
-  await run(function (wanted) {
+  await runWith(function (wanted) {
     var P = window.PaperOS;
     if (P.tour && P.tour.close) P.tour.close();
     var dialog = document.querySelector('.paper-dialog[open]');
     if (dialog && dialog.close) dialog.close();
-    P.wm.getWindows().forEach(function (one) { P.wm.close(one.id); });
+    P.wm.open('stickies');
     if (wanted === 'modern' && P.data.getPrefs().skin !== 'modern') {
       P.data.setPrefs({ skin: 'modern' });
       P.shell.applyPrefs();
@@ -381,12 +361,12 @@ const classicSide = await run(function () {
   P.shell.applyPrefs();
   var after = P.data.listStickies().map(function (one) { return one.id + ':' + one.z; }).join('|');
   P.wm.open('stickies');
-  return { before: before, after: after, ready: !!document.querySelector('.window[data-app="stickies"]') };
+  return { before: before, after: after, ready: !!document.querySelector('.desk-view[data-app-id="stickies"]') };
 });
 await waitAnimationsIdle(40);
 const newCard = await run(function () {
   var P = window.PaperOS;
-  var win = document.querySelector('.window[data-app="stickies"]');
+  var win = document.querySelector('.desk-view[data-app-id="stickies"]');
   var button = win ? win.querySelector('[data-testid="new-sticky"]') : null;
   if (button) button.click();
   var active = P.data.listActiveStickies();
@@ -399,42 +379,42 @@ const staggered = newCard && newCard.found && !(newCard.x === 26 && newCard.y ==
 if (staggered) ok('a sticky created from the sticky board is not parked on the 26,26 corner', JSON.stringify({ x: newCard.x, y: newCard.y, clicked: newCard.clicked }));
 else bad('a sticky created from the sticky board is not parked on the 26,26 corner', JSON.stringify(newCard));
 
-/* ---------------- Group B: keyboard reorder ---------------- */
+/* ---------------- Group B: keyboard movement ---------------- */
 const keyboard = await run(function () {
   var P = window.PaperOS;
   P.data.setPrefs({ skin: 'modern' });
   P.shell.applyPrefs();
   P.wm.open('stickies');
-  var win = document.querySelector('.window[data-app="stickies"]');
+  var win = document.querySelector('.desk-view[data-app-id="stickies"]');
   var board = win ? win.querySelector('[data-testid="sticky-board"]') : null;
   var cards = board ? board.querySelectorAll('.sticky') : [];
   if (!cards.length) return { error: 'no cards' };
   var before = P.data.listActiveStickies().map(function (one) { return one.id; });
   var first = cards[0];
   first.focus();
+  var start = parseInt(first.style.left, 10);
   var target = first.getAttribute('data-id') || first.getAttribute('data-sticky-id') || '';
   var event = new KeyboardEvent('keydown', { key: 'ArrowRight', code: 'ArrowRight', altKey: true, bubbles: true, cancelable: true });
   (document.activeElement || first).dispatchEvent(event);
   var after = P.data.listActiveStickies().map(function (one) { return one.id; });
   var live = document.getElementById('dock-live');
   var announce = live ? String(live.textContent || '').trim() : '';
-  var snapshot = JSON.stringify(P.data.snapshotData().stickies);
-  P.ingestWorkspace(JSON.parse(JSON.stringify(P.data.snapshotData())));
-  var hydrated = P.data.listActiveStickies().map(function (one) { return one.id; });
-  return { before: before, after: after, announce: announce, hydrated: hydrated, snapshot: snapshot.slice(0, 40), target: target, cardCount: cards.length };
+  var result = P.ingestWorkspace(JSON.parse(JSON.stringify(P.data.snapshotData())));
+  var hydrated = result.snapshot.stickies.find(function (one) { return one.id === target; });
+  return { before, after, announce, hydrated: hydrated.x, start, end: parseInt(first.style.left, 10), target };
 });
-const keyMoved = keyboard && keyboard.before && keyboard.after && keyboard.before.join(',') !== keyboard.after.join(',');
-if (keyMoved) ok('Alt+ArrowRight on a focused sticky moves it one slot', JSON.stringify({ before: keyboard.before, after: keyboard.after }));
-else bad('Alt+ArrowRight on a focused sticky moves it one slot', JSON.stringify(keyboard));
+const keyMoved = keyboard && keyboard.before && keyboard.end > keyboard.start && keyboard.before.join(',') === keyboard.after.join(',');
+if (keyMoved) ok('Alt+ArrowRight moves a focused sticky without reordering', JSON.stringify(keyboard));
+else bad('Alt+ArrowRight moves a focused sticky without reordering', JSON.stringify(keyboard));
 if (keyboard && keyboard.announce) ok('the keyboard move is announced through the existing live region', JSON.stringify(keyboard.announce));
 else bad('the keyboard move is announced through the existing live region', JSON.stringify(keyboard && keyboard.announce));
-if (keyboard && JSON.stringify(keyboard.hydrated) === JSON.stringify(keyboard.after)) ok('the keyboard move survives snapshot -> ingestWorkspace', JSON.stringify(keyboard.hydrated));
+if (keyMoved && keyboard.hydrated === keyboard.end) ok('the keyboard move survives snapshot -> ingestWorkspace', JSON.stringify(keyboard.hydrated));
 else bad('the keyboard move survives snapshot -> ingestWorkspace', JSON.stringify(keyboard && keyboard.hydrated));
 
 const ctrlAlt = await run(function () {
   var P = window.PaperOS;
   var before = P.data.listActiveStickies().map(function (one) { return one.id; });
-  var win = document.querySelector('.window[data-app="stickies"]');
+  var win = document.querySelector('.desk-view[data-app-id="stickies"]');
   var card = win ? win.querySelector('.sticky') : null;
   if (card) {
     card.focus();
@@ -503,36 +483,16 @@ const dockAltKept = !!(dockShortcuts && !dockShortcuts.error
 if (dockAltKept) ok('dock Alt+ArrowRight reorders the dock and announces it', JSON.stringify({ order: dockShortcuts.orderAfterAlt, live: dockShortcuts.liveAfterAlt }));
 else bad('dock Alt+ArrowRight reorders the dock and announces it', JSON.stringify(dockShortcuts));
 
-/* ---------------- Group B2: 现代便签真实指针拖动排序（task-7 收口） ----------------
-   本轮两个"套件没抓到、靠人拍图发现"的缺陷都在这条手势上：
-   A) beginReorder 的 onMove 用 elementFromPoint 找目标卡，被拖卡片跟手后正好压在指针下面；
-      不摘掉它的命中，elementFromPoint 永远命中自己 → 插入线不出现、松手也不排序
-      （数据层 reorderStickies 与键盘 Alt+←/→ 都正常，所以既有断言全绿）。
-   B) 拖动经过别的卡片会顺带选中正文；修法是起手给 documentElement 挂 is-sticky-ordering、
-      CSS 只在现代便签排序手势期间关掉 user-select，finish（含 pointercancel）摘掉。
-   因此这里必须用 CDP 真实输入（Input.dispatchMouseEvent = 真实命中测试），并同时断言：
-   插入线 + is-dragging 恰 1 张、顺序按落点改变、reload 后仍在、拖动期间选区为 0 且类在、
-   松手后类清掉且 pointer-events 还原、cancel 不写数据。整组强制执行 modern（与 Group B
-   键盘测试同一做法），--skin=classic / --skin=modern 两次跑都会执行；最后恢复调用方皮肤。 */
-const DRAG_MARKER = 'modern sticky drag shows a drop marker on the hovered card';
-const DRAG_ORDER = 'modern sticky drag reorders the active list to the drop position';
-const DRAG_RELOAD = 'the dropped sticky order survives a reload';
-const DRAG_SELECTION = 'modern sticky drag creates no text selection while ordering';
+/* ---------------- Group B2: 现代便签真实指针自由拖动 ---------------- */
+const DRAG_MARKER = 'modern sticky drag shows no insertion marker';
+const DRAG_ORDER = 'modern sticky overlaps another card, rises and keeps the active order';
+const DRAG_RELOAD = 'the dropped sticky position and order survive a reload';
+const DRAG_SELECTION = 'modern sticky drag creates no text selection';
 const DRAG_CLEANUP = 'releasing a sticky drag clears the ordering state';
 const DRAG_CANCEL = 'a cancelled sticky drag leaves the order unchanged and clears the state';
 const CLASSIC_DRAG = 'classic sticky drag still moves free coordinates';
 const DRAG_STEPS = 6;
 
-const expectedReorder = function (before, dragId, targetId, side) {
-  var ids = before.slice();
-  var from = ids.indexOf(dragId);
-  if (from === -1) return null;
-  ids.splice(from, 1);
-  var at = ids.indexOf(targetId);
-  if (at === -1) return null;
-  ids.splice(at + (side === 'after' ? 1 : 0), 0, dragId);
-  return ids;
-};
 /* CDP 真实输入：mouseMoved → mousePressed → 若干 mouseMoved → mouseReleased。
    Chrome 由鼠标输入合成 pointerdown/pointermove/pointerup（pointerType=mouse），
    页面监听的就是这一套，所以这里测的是真实命中测试，不是 dispatchEvent 的假事件。 */
@@ -590,7 +550,11 @@ const readStickyDragAfter = (draggedId) => runWith(function (id) {
   var P = window.PaperOS;
   var card = document.querySelector('.sticky[data-id="' + id + '"]');
   var status = P.storage.getDataStatus ? P.storage.getDataStatus() : null;
+  var top = P.data.listStickies().at(-1);
   return {
+    position: [id, parseInt(card.style.left, 10), parseInt(card.style.top, 10)],
+    top: [top.id, top.x, top.y],
+    absolute: getComputedStyle(card).position === 'absolute',
     order: P.data.listActiveStickies().map(function (one) { return one.id; }),
     orderingClass: document.documentElement.classList.contains('is-sticky-ordering'),
     draggingCount: document.querySelectorAll('.sticky.is-dragging').length,
@@ -602,7 +566,7 @@ const readStickyDragAfter = (draggedId) => runWith(function (id) {
 }, [draggedId || '']);
 const stickyDragGeometry = () => run(function () {
   var P = window.PaperOS;
-  var win = document.querySelector('.window[data-app="stickies"]');
+  var win = document.querySelector('.desk-view[data-app-id="stickies"]');
   if (!win) return { error: 'no stickies window' };
   var board = win.querySelector('[data-testid="sticky-board"]');
   if (board) { board.scrollLeft = 0; board.scrollTop = 0; }
@@ -629,7 +593,7 @@ const openStickyBoard = async (skin) => {
     var P = window.PaperOS;
     P.data.setPrefs({ skin: wanted });
     P.shell.applyPrefs();
-    P.wm.getWindows().forEach(function (one) { P.wm.close(one.id); });
+    P.wm.open('stickies');
     return true;
   }, [skin]);
   await waitAnimationsIdle(40);
@@ -652,6 +616,13 @@ const waitSaved = async () => {
 };
 
 await openStickyBoard('modern');
+await run(function () {
+  var P = window.PaperOS;
+  P.data.listActiveStickies().forEach(function (one, i) {
+    P.data.updateSticky(one.id, { x: 24 + (i % 3) * 232, y: 42 + Math.floor(i / 3) * 208 });
+  });
+  P.data.raiseSticky(P.data.listActiveStickies()[2].id);
+});
 const dragGeom = await stickyDragGeometry();
 const dragGeomOk = !!(dragGeom && !dragGeom.error && dragGeom.cards && dragGeom.cards.length >= 3
   && dragGeom.cards[0].handle && dragGeom.cards[2].handle
@@ -664,13 +635,12 @@ let dragExpected = null;
 if (dragGeomOk) {
   const from = dragGeom.cards[0];
   const target = dragGeom.cards[2];
-  /* 目标点取第 3 张卡右侧：|offsetX| > |offsetY| 且 offsetX > 0 → 落点语义固定为 after。 */
-  dragPoint = { x: Math.round(target.rect.left + target.rect.width * 0.78), y: Math.round(target.rect.top + target.rect.height / 2) };
+  dragPoint = { x: target.handle.x + 32, y: target.handle.y + 22 };
   dragEvents = await pressAndMove(from.handle, dragPath(from.handle, dragPoint));
   for (let i = 0; i < 8; i += 1) {
     await sleep(70);
     dragMid = await readStickyDrag();
-    if (dragMid && dragMid.markerCount) break;
+    if (dragMid && dragMid.draggingCount) break;
   }
   await releaseAt(dragPoint);
   await sleep(300);
@@ -678,20 +648,19 @@ if (dragGeomOk) {
   const phase = await waitSaved();
   dragAfter = await readStickyDragAfter(dragMid && dragMid.draggedId ? dragMid.draggedId : '');
   if (dragAfter) dragAfter.phase = phase || dragAfter.phase;
-  dragExpected = (dragMid && dragMid.markerCount === 1 && dragMid.marker && dragMid.draggedId
-    && dragMid.draggedId === from.id)
-    ? expectedReorder(dragGeom.order, dragMid.draggedId, dragMid.marker.id, dragMid.marker.side) : null;
+  dragExpected = [from.id, parseInt(from.style.left, 10) + dragPoint.x - from.handle.x,
+    parseInt(from.style.top, 10) + dragPoint.y - from.handle.y];
 }
-const dragMarkerOk = !!(dragMid && dragMid.markerCount >= 1 && dragMid.marker
-  && dragMid.marker.id !== dragMid.draggedId && dragMid.draggingCount === 1);
+const dragMarkerOk = !!(dragMid && dragMid.markerCount === 0 && dragMid.draggingCount === 1);
 if (dragMarkerOk) ok(DRAG_MARKER, JSON.stringify({ marker: dragMid.marker, draggedId: dragMid.draggedId, draggingCount: dragMid.draggingCount, draggedPointerEvents: dragMid.draggedPointerEvents, order: dragMid.order, events: dragEvents }));
 else bad(DRAG_MARKER, JSON.stringify({ geometry: dragGeomOk ? undefined : dragGeom, mid: dragMid, dragPoint: dragPoint, events: dragEvents }));
 const dragOrderOk = !!(dragExpected && dragAfter && dragGeom
-  && JSON.stringify(dragAfter.order) === JSON.stringify(dragExpected)
-  && JSON.stringify(dragAfter.order) !== JSON.stringify(dragGeom.order));
+  && dragAfter.absolute && JSON.stringify(dragAfter.top) === JSON.stringify(dragExpected)
+  && JSON.stringify(dragAfter.position) === JSON.stringify(dragExpected)
+  && JSON.stringify(dragAfter.order) === JSON.stringify(dragGeom.order));
 if (dragOrderOk) ok(DRAG_ORDER, JSON.stringify({ before: dragGeom.order, after: dragAfter.order, expected: dragExpected, marker: dragMid.marker, events: dragEvents }));
 else bad(DRAG_ORDER, JSON.stringify({ before: dragGeom && dragGeom.order, after: dragAfter && dragAfter.order, expected: dragExpected, marker: dragMid && dragMid.marker, events: dragEvents }));
-const dragSelectionOk = !!(dragMid && dragMid.selectionLength === 0 && dragMid.orderingClass === true
+const dragSelectionOk = !!(dragMid && dragMid.selectionLength === 0 && dragMid.draggingCount === 1
   && dragMid.userSelect === 'none');
 if (dragSelectionOk) ok(DRAG_SELECTION, JSON.stringify({ selectionLength: dragMid.selectionLength, selectionPreview: dragMid.selectionPreview, orderingClass: dragMid.orderingClass, userSelect: dragMid.userSelect, events: dragEvents }));
 else bad(DRAG_SELECTION, JSON.stringify({ selectionLength: dragMid && dragMid.selectionLength, selectionPreview: dragMid && dragMid.selectionPreview, orderingClass: dragMid && dragMid.orderingClass, userSelect: dragMid && dragMid.userSelect, webkitUserSelect: dragMid && dragMid.webkitUserSelect, events: dragEvents }));
@@ -727,7 +696,9 @@ if (dragOrderOk) {
   await sleep(300);
   reloadedOrder = await run(function () {
     var P = window.PaperOS;
+    var top = P.data.listStickies().at(-1);
     return {
+      top: [top.id, top.x, top.y],
       order: P.data.listActiveStickies().map(function (one) { return one.id; }),
       skin: P.data.getPrefs().skin,
       dialogs: document.querySelectorAll('.paper-dialog[open]').length,
@@ -735,7 +706,8 @@ if (dragOrderOk) {
   });
 }
 const reloadOk = !!(reloadedReady && reloadedOrder && dragExpected
-  && JSON.stringify(reloadedOrder.order) === JSON.stringify(dragExpected));
+  && JSON.stringify(reloadedOrder.top) === JSON.stringify(dragExpected)
+  && JSON.stringify(reloadedOrder.order) === JSON.stringify(dragGeom.order));
 if (reloadOk) ok(DRAG_RELOAD, JSON.stringify({ reloaded: reloadedOrder.order, expected: dragExpected, skin: reloadedOrder.skin }));
 else bad(DRAG_RELOAD, JSON.stringify({ ready: reloadedReady, reloaded: reloadedOrder, expected: dragExpected }));
 
@@ -758,7 +730,7 @@ if (reloadOk) {
     for (let i = 0; i < 8; i += 1) {
       await sleep(70);
       cancelMid = await readStickyDrag();
-      if (cancelMid && cancelMid.markerCount) break;
+      if (cancelMid && cancelMid.draggingCount) break;
     }
     await runWith(function (at) {
       document.dispatchEvent(new PointerEvent('pointercancel', {
@@ -773,6 +745,7 @@ if (reloadOk) {
     await waitAnimationsIdle(30);
     cancelAfter = await run(function () {
       var P = window.PaperOS;
+      var top = P.data.listStickies().at(-1);
       var marks = document.querySelectorAll('.is-drop-before, .is-drop-after').length;
       var stuck = [];
       var cards = document.querySelectorAll('.sticky');
@@ -785,12 +758,14 @@ if (reloadOk) {
         draggingCount: document.querySelectorAll('.sticky.is-dragging').length,
         marks: marks,
         stuckPointerEvents: stuck,
+        top: [top.id, top.x, top.y],
       };
     });
   }
 }
-const cancelOk = !!(cancelMid && cancelMid.markerCount >= 1 && cancelMid.orderingClass === true
+const cancelOk = !!(cancelMid && cancelMid.markerCount === 0 && cancelMid.draggingCount === 1
   && cancelAfter && reloadedOrder
+  && JSON.stringify(cancelAfter.top) === JSON.stringify(reloadedOrder.top)
   && JSON.stringify(cancelAfter.order) === JSON.stringify(reloadedOrder.order)
   && cancelAfter.orderingClass === false && cancelAfter.draggingCount === 0
   && cancelAfter.marks === 0 && cancelAfter.stuckPointerEvents.length === 0);
@@ -801,7 +776,7 @@ else bad(DRAG_CANCEL, JSON.stringify({ mid: cancelMid, after: cancelAfter, befor
 await openStickyBoard('classic');
 const classicGeom = await run(function () {
   var P = window.PaperOS;
-  var win = document.querySelector('.window[data-app="stickies"]');
+  var win = document.querySelector('.desk-view[data-app-id="stickies"]');
   if (!win) return { error: 'no stickies window' };
   var board = win.querySelector('[data-testid="sticky-board"]');
   if (board) { board.scrollLeft = 0; board.scrollTop = 0; }
@@ -860,7 +835,7 @@ const emptyState = await run(function () {
   var P = window.PaperOS;
   P.data.listPrompts('').forEach(function (one) { P.data.deletePrompt(one.id); });
   P.wm.open('prompts');
-  var win = document.querySelector('.window[data-app="prompts"]');
+  var win = document.querySelector('.desk-view[data-app-id="prompts"]');
   var empty = win ? win.querySelector('.prompts-empty') : null;
   var bar = win ? win.querySelector('.prompts-main__bar') : null;
   var active = win ? win.querySelector('.prompt-item.is-active') : null;
@@ -890,7 +865,7 @@ const longContent = await run(function () {
   P.data.updateSticky(sticky.id, { text: longBody });
   var saved = P.data.listStickies().filter(function (one) { return one.id === sticky.id; })[0];
   P.wm.open('prompts');
-  var win = document.querySelector('.window[data-app="prompts"]');
+  var win = document.querySelector('.desk-view[data-app-id="prompts"]');
   var titleInput = win ? win.querySelector('#prompt-title, [data-testid="prompt-title"]') : null;
   var scrollWidth = titleInput ? titleInput.scrollWidth : 0;
   var clientWidth = titleInput ? titleInput.clientWidth : 0;
@@ -911,14 +886,23 @@ else bad('sticky bodies are capped at 5000 chars, not truncated mid-write', JSON
 if (longContent && longContent.overflowX === 0) ok('long titles/bodies cause no page-level horizontal overflow', JSON.stringify({ overflowX: longContent.overflowX, titleScroll: longContent.titleScroll, titleClient: longContent.titleClient }));
 else bad('long titles/bodies cause no page-level horizontal overflow', JSON.stringify(longContent));
 
-const multiWindow = await run(function () {
+await run(function () {
   var P = window.PaperOS;
   P.wm.open('notes');
   P.wm.open('calendar');
-  return { windows: P.wm.getWindows().length, apps: P.wm.getWindows().map(function (one) { return one.appId; }) };
 });
-if (multiWindow && multiWindow.windows >= 3) ok('three windows can be open at once', JSON.stringify(multiWindow));
-else bad('three windows can be open at once', JSON.stringify(multiWindow));
+const multiWindow = await settle(function () {
+  var views = Array.from(document.querySelectorAll('#stage .desk-view[data-app-id]'));
+  var active = views.filter(function (one) { return !one.hidden && !one.inert && one.getClientRects().length; });
+  return { windows: views.length, apps: views.map(function (one) { return one.dataset.appId; }),
+    activeView: document.getElementById('stage').dataset.view, activeApp: active[0] && active[0].dataset.appId,
+    visibleViews: active.length,
+    hiddenViews: views.filter(function (one) { return one.hidden && one.inert && !one.getClientRects().length; }).length };
+});
+if (multiWindow && multiWindow.windows >= 3 && multiWindow.activeView === 'calendar'
+    && ['prompts', 'notes', 'calendar'].every((id) => multiWindow.apps.includes(id)) && multiWindow.activeApp === 'calendar'
+    && multiWindow.visibleViews === 1 && multiWindow.hiddenViews === multiWindow.windows - 1) ok('cached app views stay mounted while only one is visible', JSON.stringify(multiWindow));
+else bad('cached app views stay mounted while only one is visible', JSON.stringify(multiWindow));
 
 const oldData = await run(function () {
   var P = window.PaperOS;
@@ -1010,7 +994,7 @@ await send('Emulation.setEmulatedMedia', { features: [] });
 /* read-only + newer data: boot a page with a v99 host snapshot.
    先收掉窗口并等布局保存落定：pagehide 里只要 dirty/pending 就会补写 recovery journal，
    而 journal 会无条件盖掉新页面的 host 快照（本文件曾因此偶发 blocked=false）。 */
-await ev('try { var P = window.PaperOS; if (P.wm) P.wm.getWindows().forEach(function (w) { P.wm.close(w.id); }); } catch (err) {}');
+await ev('window.PaperOS.wm.open("stickies")');
 await sleep(420);
 await ev('try { window.PaperOS.storage.flush(); } catch (err) {}');
 for (let i = 0; i < 30; i += 1) {
@@ -1069,7 +1053,7 @@ if (PAGE_EN_URL) {
        window shows only the translated built-ins. */
     P.data.snapshotData().prompts.forEach(function (one) { P.data.deletePrompt(one.id); });
     P.wm.open('prompts');
-    var win = document.querySelector('.window[data-app="prompts"]');
+    var win = document.querySelector('.desk-view[data-app-id="prompts"]');
     var text = win ? String(win.innerText || '') : '';
     var titleInput = win ? win.querySelector('[data-testid="prompt-title"]') : null;
     var rows = win ? win.querySelectorAll('[data-testid="prompt-item"]') : [];

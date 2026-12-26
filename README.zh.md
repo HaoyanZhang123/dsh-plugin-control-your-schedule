@@ -6,7 +6,7 @@
 <p align="center">便签、纸页笔记、日历待办、画纸与常用提示词，放在 DSH 里同一张桌面上。</p>
 <p align="center"><a href="README.md">English</a></p>
 
-> 面板插件 v0.9.0
+> 面板插件 v1.0.0
 
 <p align="center">
   <a href="https://nodejs.org/"><img src="https://img.shields.io/badge/Node.js-%E2%89%A522-339933" alt="Node.js 22 或更高"></a>
@@ -14,6 +14,8 @@
   <a href="https://developer.mozilla.org/docs/Web/API/IndexedDB_API"><img src="https://img.shields.io/badge/IndexedDB-local%20cache-4f7cac" alt="IndexedDB 本地缓存"></a>
   <a href="https://www.python.org/"><img src="https://img.shields.io/badge/Python-3.12-3776AB" alt="Python 3.12"></a>
 </p>
+
+[![](https://img.shields.io/badge/powered_by-dsh-4D6BFE?style=flat-square&logo=deepseek&logoColor=white)](https://github.com/deepseek-ai/deepseek-harness)
 
 <p align="center">
   <a href="https://github.com/HaoyanZhang123/dsh-plugin-control-your-schedule/actions/workflows/ci.yml"><img src="https://github.com/HaoyanZhang123/dsh-plugin-control-your-schedule/actions/workflows/ci.yml/badge.svg" alt="CI 状态"></a>
@@ -24,7 +26,7 @@
 
 ## 简介
 
-纸屿（Paper Isle）是 DeepSeek Harness 的侧栏面板插件：把**便签、纸页笔记、日历待办、画纸和常用提示词**放进同一个桌面。窗口可以自由移动、缩放，内容自动保存，数据只留在本机。
+纸屿（Paper Isle）是 DeepSeek Harness 的侧栏面板插件。打开就是便签；点底部应用坞，在便签、纸页笔记、日历待办、画纸与提示词之间切换。每个视图直接铺在桌面上，设置和保存状态也在底部。
 
 它刻意保持安静：不弹浮层提示，没有内容的状态行不占位，主题跟随 DSH，深色也按纸的层次重做过。适合想要一个本地、离线、可导出的轻量工作台，又不想离开 DSH 的人。
 
@@ -32,9 +34,9 @@
 
 ### 两套皮肤，同一套功能
 
-0.6.0 起有两套皮肤，功能完全相同，只换表现：**纸屿经典**（`classic`，老工作区默认；纸面、手写字、自由摆放的便签）与**原生柔光**（`modern`；去掉胶带、印章与纸纹，桌面用极淡的蓝紫 / 青绿环境光，颜色优先吃 DSH 自己的令牌，便签变成可拖动排序的有序栅格）。
+0.6.0 起有两套皮肤，功能完全相同，只换表现：**纸屿经典**（`classic`，老工作区默认；纸面、手写字、自由摆放的便签）与**原生柔光**（`modern`；去掉胶带、印章与纸纹，桌面用极淡的蓝紫 / 青绿环境光，颜色优先吃 DSH 自己的令牌，便签仍可自由拖动并允许重叠）。
 
-切换在「设置 → 外观 → 界面皮肤」。切换即时生效，不刷新页面，窗口、未保存的编辑、搜索词、日历选中日与画纸当前页都不会丢。新装首次打开会问一次，每次升级后再问一次；勾选「下次不再提醒我」后不再主动出现。
+在「设置 → 外观 → 界面皮肤」切换，不刷新页面。新装首次打开会问一次，每次升级后再问一次；勾选「下次不再提醒我」后不再主动出现。
 
 <img width="1400" alt="首次安装的皮肤选择页：两卡各带真实界面预览" src="assets/screenshot-modern-skin-choice.webp">
 
@@ -42,10 +44,18 @@
 
 - 短句速记，自动保存；**整张纸都能拖着走**（正文、滚动条、色块与删除键除外），最后碰过的那张永远在最上面。
 - 正文默认使用内置**霞鹜文楷**手写体，可在设置里换成系统字体或纸张宋体。
-- **废纸篓保留 7 天**：删掉的便签不弹「撤销」提示，而是进便签窗口顶部的废纸篓，随时放回去；空便签直接丢弃。
-- **待办清单**（0.8.0）：便签头部的清单图标可以把一张便签变成待办清单，再点一次切回。每行前有一个方框，勾上就划掉并在底部显示 `3/7`。`Enter` 新建下一条，空行上 `Enter` 退掉这一行，行首 `Backspace` 并到上一行，`Alt + ↑/↓` 换行，粘贴 Markdown 清单会自动拆成条目。文本始终是唯一事实源——清单就存成 `- [ ] 事项` / `- [x] 事项`，所以切回普通便签、导出、搜索都不丢信息。这一步**不升数据版本**：`mode` 只是渲染开关，旧版打开就是一段 Markdown 原文。
+- **废纸篓保留 7 天**：从便签视图的废纸篓可以放回删除的便签；空便签直接丢弃。双击便签区空白处即可新建，搜索框可按正文或关联名称筛选。
+- **待办清单**：便签头部的清单图标可以把一张便签变成待办清单，再点一次切回。每行前有方框，底部显示进度；普通模式显示干净的纯文字，切回清单时恢复之前的勾选状态。旧版 Markdown 清单仍可读取并兼容导出。
 
 <img width="1400" alt="原生柔光便签栅格：拖动中的插入线与被拖起的卡片" src="assets/screenshot-modern-stickies-drag.webp">
+
+下面是 v1.0.0 平面桌面与底部应用坞的真机截图：
+
+<img width="1448" alt="纸屿 v1.0.0 底部应用坞与当前提示词视图" src="assets/screenshots/v1-modern-dock.png">
+
+<img width="964" alt="纸屿 v1.0.0 直接铺在桌面上的便签" src="assets/screenshots/v1-modern-stickies.png">
+
+<img width="529" alt="纸屿 v1.0.0 未完成待办在前的日历列表" src="assets/screenshots/v1-modern-calendar.png">
 
 ### 纸页笔记
 
@@ -78,14 +88,18 @@
 
 - 手写与绘画：撤销 / 重做、橡皮、画笔颜色与四档笔尖、清空、整页删除、导出 PNG；画纸簿可左右翻页并记住当前页。
 
-### 桌面、窗口与应用坞
+### 桌面与应用坞
 
-- **今日卡**在宽桌面右侧，窗口不会盖住它；窄面板下自动让位。
-- **底部应用坞**是所有应用的唯一入口：点图标打开 / 收起窗口；**图标可以拖动排序**（聚焦后按 `Alt + ←/→` 也能挪，顺序会记住，设置 → 外观 →「恢复默认」还原）。最右边的房子按钮一键收好全部窗口，再点一次恢复。
-- **点桌面收好**：点击窗口外的空白桌面也会把窗口收进应用坞（不销毁窗口）。
+- **今日卡**只在宽屏便签视图展示，列出前 3 条未完成的日历待办，可直接勾选。便签清单和日历待办彼此独立。
+- **底部应用坞**切换视图，重复点击不会关闭应用。拖动或聚焦后按 `Alt + ←/→` 调整顺序；切页方向跟随实际顺序，减少动效时直接切换。
 - **命令与应用**：设置左栏第一项，`Ctrl/Cmd + K` 直达；搜索应用、纸页或动作，`↑↓` 选择、`Enter` 执行。
-- **窗口**：经典没有最小化 / 最大化 / 关闭三件套，拖标题栏移动、拖右下角缩放，关闭用 `Esc`、`Ctrl/Cmd + Alt + W` 或命令清单；原生柔光在标题栏提供明确的收起与关闭按钮，行为走同一套窗口管理器动作。
-- **新手导览**：首次打开自动播放 6 步导览，可在「设置 → 教程」重播。
+- **新手导览**：首次打开自动播放 9 步可操作示范，覆盖应用坞切换、双击新建、清单、`@` 关联、会话跳转、返回原条目、手动完成待办、备份和减少动效；示范不会写入真实内容。可在「设置 → 教程」重播。
+
+### 关联 DSH 工作区与会话
+
+在便签、纸页正文或日历待办里输入 `@`，或点击 `@` 按钮。输入关键词搜索会话；选工作区可以继续选会话，或只关联工作区。用 `↑↓` 选择、`Enter` 确认、`Esc` 取消。未选中的 `@` 仍是普通文字。
+
+点击会话标签直达对话；工作区标签优先打开最近可用的对话，没有时先确认再打开工作区。在有关联的对话标题旁打开纸屿入口，可以返回原条目、手动勾选或撤销日历待办。每日任务只记录当天，不自动结束。关联只保存 ID 和显示名，不复制聊天记录；导出也会带上这些标识，分享前请检查。失效关联可移除后重新选择。
 
 ### 主题与外观
 
@@ -95,8 +109,8 @@
 
 ### 数据与升级
 
-- **升级不丢数据**：工作区带版本号与迁移阶梯（v1 → v6）。Host 在版本变化前把旧版本另存为 `workspace.v<旧版本>.backup.json`，并在每次写入前留一份 `workspace.prev.json`。v6 把提示词库改为「21 条只读内置 + 你自己的提示词」：旧示例提示词退役，与内置同标题同正文的副本在升级时去重，其余用户提示词逐值保留。存储里的工作区若过不了校验，会**只读打开**并另存原稿，绝不拿示例桌面覆盖。注意这两份备份只覆盖文字：纸页里的图片在它们旁边的资产目录里。
-- **切换不丢状态**：切到 DSH 其它界面再回来，窗口以及每个应用正在看的东西（选中的纸页、日历停在哪天、便签滚到哪、画纸开哪张、设置哪个分区）都会复原。
+- **升级前先备份**：工作区迁移至 v7，新增关联字段，不把原文里的 `@` 自动转为链接。旧版插件不认识 v7，请勿交替写入。升级前请备份整个 `control-your-schedule` 数据目录（包括图片）。`workspace.prev.json` 和版本备份只含快照，不含图片字节。
+- **保存冲突**：Host 按修订号检查写入。若发现更新冲突，先导出当前编辑再重新打开，避免覆盖其他客户端的更改。不会在启动时自动删除未引用图片。
 
 ## 安装
 
@@ -110,7 +124,7 @@ DSH → Plugins → Add plugin，填：
 dsh-plugin-control-your-schedule
 ```
 
-也可以带版本：`dsh-plugin-control-your-schedule@0.9.0`。
+也可以带版本：`dsh-plugin-control-your-schedule@1.0.0`。
 
 ### 从 GitHub
 
@@ -133,9 +147,9 @@ https://github.com/HaoyanZhang123/dsh-plugin-control-your-schedule
 | 想做什么 | 怎么做 |
 |---|---|
 | 打开应用 | 点底部应用坞图标，或按 `Ctrl/Cmd + K` 搜一下 |
-| 收起 / 恢复窗口 | 再点一次该应用坞图标 |
-| 一次收好全部窗口 | 点房子按钮，或点窗口外的空白桌面 |
-| 关闭当前窗口 | `Esc` / `Ctrl/Cmd + Alt + W` / 设置 → 命令与应用 |
+| 按应用坞顺序切换 | `Ctrl/Cmd + Alt + ←/→` |
+| 回到便签 | 房子按钮或 `Ctrl/Cmd + Alt + H` |
+| 退出设置 | `Esc` 或再点一次齿轮 |
 | 应用坞换顺序 | 拖动图标；或聚焦后按 `Alt + ←/→` |
 | 新建纸页 / 便签 / 画纸 / 日历 | `Ctrl/Cmd + Alt + N / B / D / C` |
 | 立即保存 | `Ctrl/Cmd + S` |
@@ -160,8 +174,7 @@ https://github.com/HaoyanZhang123/dsh-plugin-control-your-schedule
 
 ## 兼容性
 
-- 开发依据：DSH **0.2.1-rc.2**。
-- 已在 Windows 11 + DSH 0.2.1-rc.2 实测：安装、侧栏、面板、刷新与切换后的数据保持、宿主落盘、导出/导入。
+- 新版关联功能按 DSH **0.3.0-rc.5** 的接口设计，尚未在已安装的新版插件中验证端到端跳转。旧版 DSH 可能不提供关联入口。
 - CI 在 **Windows / macOS / Ubuntu** 三个 runner 上执行构建、页面契约、DOM 嵌套、宿主路由与客户端语法检查。
 - **未在 macOS / Linux 真机 DSH 上实测**：数据路径使用 `DSH_HOME` 或 `~/.dsh`，没有平台专属二进制。发现问题请提 issue。
 - 中英两页由同一份源构建，示例内容按首次创建时的语言生成，内置提示词的标题与正文跟随界面语言；你自己写的内容不会被翻译。
@@ -179,7 +192,7 @@ https://github.com/HaoyanZhang123/dsh-plugin-control-your-schedule
 | `smoke/page_e2e.mjs` | 真机浏览器检查（无头 Edge/Chrome），覆盖两套皮肤与升级路径 |
 | `smoke/k3_stickies_test.mjs` | 便签数据与指针拖动契约 |
 | `smoke/sticky_list_test.mjs` | 待办清单的解析 / 序列化（往返、上限、恶意输入） |
-| `smoke/classic_visual_regression.mjs` | 经典皮肤与上一版发布的逐像素对照 |
+| `smoke/classic_visual_regression.mjs` | 经典皮肤直接进入与切换往返的逐像素对照 |
 | `assets/i18n/` | 英文词典与带参模板（构建输入） |
 | `assets/builtin-prompts.json` | 21 条内置提示词的中英文唯一来源（构建输入） |
 | `assets/fonts/` | 内置手写体子集（霞鹜文楷，OFL）及其许可 |
@@ -202,8 +215,8 @@ python smoke/run_all_checks.py --cdp
 
 ### 设计取舍
 
-- UI 不重写成 React：页面用同源 iframe 隔离挂载，窗口拖拽、自动保存与键盘交互保持原样。
-- 数据双写：页面先写浏览器存储保证即时可用，再通过 `postMessage` 交给 Host 路由落盘；重开时选较新的快照。
+- 同源 iframe 承载桌面；外壳负责 DSH 目录、导航、保存回执和对话入口。
+- 页面保留浏览器缓存和恢复日志，Host 串行校验修订号；对话勾选仅提交目标待办的日期和完成状态。
 - 单一加载闸门：Host 快照 / IndexedDB / localStorage / 恢复日志 / 导入文件全部先过 `ingestWorkspace`（迁移阶梯 + 当前版本严格校验）。
 - 持久待办用「模板 + 读时投影」，不物化每日实例：跨天只重绘、零写盘。
 - 主题只读不写：读宿主 `data-ds-dark-theme`，用 `MutationObserver` 跟着宿主实时切换。
@@ -212,7 +225,7 @@ python smoke/run_all_checks.py --cdp
 
 ## 更新与发布
 
-- 当前版本：**0.9.0**
+- 当前版本：**1.0.0**
 - [CHANGELOG.md](CHANGELOG.md) · [Releases](https://github.com/HaoyanZhang123/dsh-plugin-control-your-schedule/releases) · [npm](https://www.npmjs.com/package/dsh-plugin-control-your-schedule)
 
 ## 许可证
