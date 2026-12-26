@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="assets/banner-modern.webp" alt="Paper Isle: a paper desk and a native soft-light desk, side by side" width="100%">
+  <img src="assets/screenshots/v1-cover.png" alt="Paper Isle v1.0.0 flat desk with sticky notes, calendar and bottom dock" width="100%">
 </p>
 
 <h1 align="center">Paper Isle</h1>
@@ -38,8 +38,6 @@ Since 0.6.0 there are two skins with identical features, only the look differs: 
 
 Switch in Settings → Appearance → "Desk look" without reloading the page. A fresh install asks once, each upgrade asks once more, and "Don't remind me again" stops it for good.
 
-<img width="1400" alt="The skin chooser on a fresh install: each card carries a real preview of the desk" src="assets/screenshot-modern-skin-choice.webp">
-
 ### Sticky notes
 
 - Short thoughts, saved automatically; **the whole sheet can be dragged** (except the body text, scrollbar, colour swatches and delete button), and the one you touched last stays on top.
@@ -47,15 +45,7 @@ Switch in Settings → Appearance → "Desk look" without reloading the page. A 
 - **The trash keeps notes for 7 days**. Empty notes are discarded immediately. Double-click an empty spot to add a note, or search by text and linked name.
 - **Checklists**: the list icon turns a note into a checklist and back. Each line gets a checkbox and the footer shows progress. Plain-note mode displays clean text, while switching back to the checklist restores the checked state. Legacy Markdown checklist data remains readable and export-compatible.
 
-<img width="1400" alt="Native Glow sticky grid: a drag in progress shows an insert line" src="assets/screenshot-modern-stickies-drag.webp">
-
-The v1.0.0 flat desk and bottom dock are shown in these user-provided Windows captures:
-
-<img width="1448" alt="Paper Isle v1.0.0 bottom dock with the active prompt view" src="assets/screenshots/v1-modern-dock.png">
-
-<img width="964" alt="Paper Isle v1.0.0 sticky notes placed directly on the desk" src="assets/screenshots/v1-modern-stickies.png">
-
-<img width="529" alt="Paper Isle v1.0.0 calendar task list with unfinished items first" src="assets/screenshots/v1-modern-calendar.png">
+<img width="1617" alt="Paper Isle v1.0.0 sticky notes freely placed on the flat desk" src="assets/screenshots/v1-modern-stickies-wide.png">
 
 ### Paper pages
 
@@ -67,7 +57,7 @@ The v1.0.0 flat desk and bottom dock are shown in these user-provided Windows ca
 - **Export stays self-contained**: exporting reads the bytes back and inlines them, so a JSON taken to another machine still has its pictures. **The workspace backups** (`workspace.prev.json`, `workspace.v*.backup.json`) only cover the text, exactly like the snapshot itself.
 - Pasting formatted text from elsewhere keeps the words and drops the formatting; nothing foreign is written into a page.
 
-<img width="1400" alt="A paper page with two pictures inline and a line of text between them" src="assets/screenshot-pictures.webp">
+<img width="1594" alt="Paper Isle v1.0.0 paper page editor" src="assets/screenshots/v1-modern-notes.png">
 
 ### Calendar and tasks
 
@@ -75,18 +65,20 @@ The v1.0.0 flat desk and bottom dock are shown in these user-provided Windows ca
 - **Calendar dots**: unfinished dots sit under the day number and take the level colour; finished dots sink to the bottom of the cell and turn neutral.
 - **Persistent tasks**: a "daily" task reappears once a day from its anchor date; checking in today grows a new unfinished instance tomorrow, while the calendar only shows days you actually checked in. Future dates are never pre-filled. Finishing the run shows "this one is done", stops new instances and can be restored at any time.
 
-<img width="1400" alt="Calendar: Monday-first month grid with four-colour urgency dots and the task list" src="assets/screenshot-modern-calendar.webp">
+<img width="1600" alt="Paper Isle v1.0.0 calendar and task view" src="assets/screenshots/v1-modern-calendar.png">
 
 ### Prompt library and composer entry
 
 - **Library**: the fifth dock app, with 21 built-in read-only prompts that ship with the plugin and are never written to your workspace. Search from the list; the order is your pinned prompts → built-ins (fixed order) → your other prompts. Your own prompts can be edited and auto-saved on the right; built-ins are read-only, can be duplicated into an editable personal copy, and are not removed by "Clear sample content". Body limit 20,000 characters, up to 300 of your own prompts. New / duplicate / pin / delete, with confirmation on delete.
 - **Use it while chatting**: every composer has a small "Prompts" button on the left of its tool row. It opens a list above the input; `↑↓` selects, `Enter` fills, `Esc` closes. **It only fills the draft**: an empty draft receives the whole prompt, a non-empty one gets an insert at the caret (single-step undo); a sending composer asks you to try again in a moment. It never writes the system prompt and never sends by itself.
 
-<img width="1400" alt="Prompt library with 21 read-only built-in prompts and the read-only editor" src="assets/screenshot-modern-prompts.webp">
+<img width="1594" alt="Paper Isle v1.0.0 prompt library on the flat desk" src="assets/screenshots/v1-modern-prompts.png">
 
 ### Drawing paper
 
 - Freehand drawing with undo/redo, eraser, brush colours and four tip sizes, clear page, delete whole page and export to PNG; the booklet flips left/right and remembers the current page.
+
+<img width="1623" alt="Paper Isle v1.0.0 drawing paper" src="assets/screenshots/v1-modern-draw.png">
 
 ### Desk and dock
 
@@ -94,6 +86,8 @@ The v1.0.0 flat desk and bottom dock are shown in these user-provided Windows ca
 - **Dock**: click to switch views. Clicking again keeps the current view open. Drag icons or press `Alt + ←/→` to reorder them. The transition follows the dock order and respects reduced motion.
 - **Commands and apps**: the first item in Settings, reachable with `Ctrl/Cmd + K`; search apps, pages or actions, `↑↓` to select, `Enter` to run.
 - **First-run tour**: nine hands-on steps demonstrate dock switching, double-click creation, checklists, `@` links, session navigation, returning to the source, manual task completion, backup and reduced motion. Exercises do not write real records.
+
+<img width="1448" alt="Paper Isle v1.0.0 bottom dock and saved status" src="assets/screenshots/v1-modern-dock.png">
 
 ### DSH workspace and session links
 

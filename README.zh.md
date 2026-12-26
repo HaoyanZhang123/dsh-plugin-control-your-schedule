@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="assets/banner-modern.webp" alt="纸屿：纸面桌面与原生柔光桌面并列" width="100%">
+  <img src="assets/screenshots/v1-cover.png" alt="纸屿 v1.0.0 平面桌面、便签、日历与底部应用坞" width="100%">
 </p>
 
 <h1 align="center">纸屿</h1>
@@ -38,8 +38,6 @@
 
 在「设置 → 外观 → 界面皮肤」切换，不刷新页面。新装首次打开会问一次，每次升级后再问一次；勾选「下次不再提醒我」后不再主动出现。
 
-<img width="1400" alt="首次安装的皮肤选择页：两卡各带真实界面预览" src="assets/screenshot-modern-skin-choice.webp">
-
 ### 便签
 
 - 短句速记，自动保存；**整张纸都能拖着走**（正文、滚动条、色块与删除键除外），最后碰过的那张永远在最上面。
@@ -47,15 +45,7 @@
 - **废纸篓保留 7 天**：从便签视图的废纸篓可以放回删除的便签；空便签直接丢弃。双击便签区空白处即可新建，搜索框可按正文或关联名称筛选。
 - **待办清单**：便签头部的清单图标可以把一张便签变成待办清单，再点一次切回。每行前有方框，底部显示进度；普通模式显示干净的纯文字，切回清单时恢复之前的勾选状态。旧版 Markdown 清单仍可读取并兼容导出。
 
-<img width="1400" alt="原生柔光便签栅格：拖动中的插入线与被拖起的卡片" src="assets/screenshot-modern-stickies-drag.webp">
-
-下面是 v1.0.0 平面桌面与底部应用坞的真机截图：
-
-<img width="1448" alt="纸屿 v1.0.0 底部应用坞与当前提示词视图" src="assets/screenshots/v1-modern-dock.png">
-
-<img width="964" alt="纸屿 v1.0.0 直接铺在桌面上的便签" src="assets/screenshots/v1-modern-stickies.png">
-
-<img width="529" alt="纸屿 v1.0.0 未完成待办在前的日历列表" src="assets/screenshots/v1-modern-calendar.png">
+<img width="1617" alt="纸屿 v1.0.0 直接铺在桌面上的自由便签" src="assets/screenshots/v1-modern-stickies-wide.png">
 
 ### 纸页笔记
 
@@ -67,7 +57,7 @@
 - **导出仍然自包含**：导出时把字节读回来内联，JSON 拷到别的机器打开图还在。**工作区备份**（`workspace.prev.json`、`workspace.v*.backup.json`）与快照本身一致，只覆盖文字。
 - 从别处粘贴带格式的文字，只留文字、丢格式；任何外部 HTML 都写不进纸页。
 
-<img width="1400" alt="一张纸页：两张图之间夹着一行文字" src="assets/screenshot-pictures.webp">
+<img width="1594" alt="纸屿 v1.0.0 纸页编辑器" src="assets/screenshots/v1-modern-notes.png">
 
 ### 日历与待办
 
@@ -75,18 +65,20 @@
 - **日历圆点**：未完成的点跟在日期数字下方、按档位着色；完成的点沉到格子底部并转成中性灰，位置固定不互换。
 - **持久待办**：选「每天」后从锚定日起每天出现一条当前实例，今天打卡后第二天自动长出未完成的新实例，日历上只留真正打过卡的日子（灰点），未来不铺。勾完当天会出现「这件事算结束了」，收起后不再长新实例、随时可恢复。
 
-<img width="1400" alt="日历：周一起的月历、四档色点与右侧待办列表" src="assets/screenshot-modern-calendar.webp">
+<img width="1600" alt="纸屿 v1.0.0 日历与待办视图" src="assets/screenshots/v1-modern-calendar.png">
 
 ### 提示词库与对话入口
 
 - **提示词库**：应用坞第 5 个应用，内置 21 条只读提示词，随插件版本一起发布、不写入你的工作区。左列表搜索；排序为「你的置顶 → 内置（固定顺序）→ 其他自己的提示词」。右编辑器里自己的提示词可直接改标题与多行正文并自动保存；内置条目只读，可「复制一条」成自己的副本再改，也不受「清理示例内容」影响。正文上限 20000 字、最多 300 条自己的提示词。新建 / 复制一条 / 置顶 / 删除，删除有确认。
 - **对话里随取随用**：每个对话输入框工具行左侧有一个「提示词」小按钮，点开上方弹出列表，`↑↓` 选择、`Enter` 填入、`Esc` 关闭。**只填进草稿**：草稿为空时整段填入，非空时插到光标处（单步可撤销）；输入框正在发送会提示稍后再试。不写系统提示词、不自动发送。
 
-<img width="1400" alt="提示词库：21 条只读内置提示词与右侧只读编辑器" src="assets/screenshot-modern-prompts.webp">
+<img width="1594" alt="纸屿 v1.0.0 平面桌面上的提示词库" src="assets/screenshots/v1-modern-prompts.png">
 
 ### 画纸
 
 - 手写与绘画：撤销 / 重做、橡皮、画笔颜色与四档笔尖、清空、整页删除、导出 PNG；画纸簿可左右翻页并记住当前页。
+
+<img width="1623" alt="纸屿 v1.0.0 画纸" src="assets/screenshots/v1-modern-draw.png">
 
 ### 桌面与应用坞
 
@@ -94,6 +86,8 @@
 - **底部应用坞**切换视图，重复点击不会关闭应用。拖动或聚焦后按 `Alt + ←/→` 调整顺序；切页方向跟随实际顺序，减少动效时直接切换。
 - **命令与应用**：设置左栏第一项，`Ctrl/Cmd + K` 直达；搜索应用、纸页或动作，`↑↓` 选择、`Enter` 执行。
 - **新手导览**：首次打开自动播放 9 步可操作示范，覆盖应用坞切换、双击新建、清单、`@` 关联、会话跳转、返回原条目、手动完成待办、备份和减少动效；示范不会写入真实内容。可在「设置 → 教程」重播。
+
+<img width="1448" alt="纸屿 v1.0.0 底部应用坞与已保存状态" src="assets/screenshots/v1-modern-dock.png">
 
 ### 关联 DSH 工作区与会话
 
