@@ -297,13 +297,14 @@ if (!result.ok) {
 
   const v6 = structuredClone(snap);
   v6.version = 6;
+  delete v6.board;
   delete v6.meta.migratedFrom;
   v6.stickies[0].mode = 'list';
   v6.stickies[0].text = '- [ ] @not-a-link\n- [x] user@example.com';
   for (const item of [...v6.nodes, ...v6.stickies, ...v6.tasks]) delete item.references;
   const original = structuredClone(v6);
   const migrated = P.migrateWorkspace(v6);
-  if (!migrated.ok || migrated.snapshot.version !== 7 || migrated.snapshot.meta.migratedFrom !== 6) bad('v6 migrates to v7');
+  if (!migrated.ok || migrated.snapshot.version !== P.schemaVersion || migrated.snapshot.meta.migratedFrom !== 6) bad('v6 migrates to current schema');
   else {
     const s7 = migrated.snapshot;
     const items = [...s7.nodes.filter(n => n.kind === 'note'), ...s7.stickies, ...s7.tasks];
@@ -312,6 +313,23 @@ if (!result.ok) {
     for (const field of ['nodes', 'stickies', 'tasks']) same('v6 ' + field, stripReferences(s7[field]), original[field]);
     same('v6 source', v6, original);
   }
+
+  const v7 = structuredClone(snap);
+  v7.version = 7;
+  delete v7.board;
+  delete v7.meta.migratedFrom;
+  v7.stickies[0].references = [{ type: 'workspace', workspaceId: 'workspace', label: 'A' }];
+  v7.stickies[0].x = -200;
+  const before = structuredClone(v7);
+  const current = P.migrateWorkspace(v7);
+  if (current.ok && current.snapshot.version === 8 && current.snapshot.meta.migratedFrom === 7) {
+    ok('v7 migrates to v8');
+    same('empty board defaults', current.snapshot.board, {
+      view: { x: 0, y: 0, zoom: 1 }, today: null, strokes: [], links: [], color: '#456275', width: 4,
+    });
+    for (const field of ['nodes', 'stickies', 'tasks', 'prefs', 'prompts', 'desktop']) same('v7 ' + field, current.snapshot[field], before[field]);
+    same('v7 input', v7, before);
+  } else bad('v7 migrates to v8');
 
   // Idempotent: migrating an already-current snapshot changes nothing.
   const again = P.migrateWorkspace(JSON.parse(JSON.stringify(snap)));

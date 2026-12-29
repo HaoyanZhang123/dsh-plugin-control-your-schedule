@@ -90,7 +90,9 @@ BASE_EXPECTED = {
     "host bootstrap": "__SCHEDULE_HOST_SNAPSHOT__",
     "host save bridge": "__SCHEDULE_RESTART__",
     "dynamic day summary": "daySummaryText",
-    "fixed right calendar rail": "right: 18px;",
+    "today is part of the canvas": "inner.appendChild(today.el)",
+    "dock pen": 'id="board-pen"',
+    "free board tools": "P.mountBoardTools = function",
     "uniform surface radius": "--radius-win: 18px;",
     "dialog radius": ".paper-dialog,",
     "double-click sticky creation": "ctx.on(board, 'dblclick'",
@@ -103,7 +105,8 @@ BASE_EXPECTED = {
     "dock reordering entry": "function commitDockOrder(ids)",
     "settings icon is a gear": "M19.1 12a7 7 0 0 0-.1-1.2l2-1.5",
     "page version placeholder": "__PAGE_VERSION__",
-    "schema is v7": "P.schemaVersion = 7;",
+    "schema is v8": "P.schemaVersion = 8;",
+    "v8 board migration": "7: function v7ToV8(raw)",
     "v7 migration step": "6: function v6ToV7(raw)",
     "navigation source guard": "event.source !== window.parent || event.origin !== parentOrigin",
     "desk link return": "links.locate(data.target)",
@@ -728,9 +731,11 @@ def main() -> int:
 
     # --- migration gate ---
     if NODE:
-        run("workspace migrations to v7", [NODE, str(ROOT / "smoke" / "migrate_test.mjs")])
+        run("workspace migrations to v8", [NODE, str(ROOT / "smoke" / "migrate_test.mjs")])
+        for part in ('storage', 'ink', 'tools'):
+            run('board ' + part, [NODE, str(ROOT / 'smoke' / f'board_{part}_test.mjs')])
     else:
-        bad("workspace migrations to v7", "node not found")
+        bad("workspace migrations to v8", "node not found")
 
     # --- note block model (pure, no browser needed) ---
     if NODE:

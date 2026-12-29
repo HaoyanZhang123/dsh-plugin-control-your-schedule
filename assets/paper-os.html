@@ -12595,7 +12595,119 @@ html[data-skin="modern"] .tour__btn:focus-visible {
   outline-offset: 2px;
 }
 
+/* 画布只裁剪视野，不能被焦点、scrollIntoView 或窄屏列表样式偷偷滚动。 */
+#stage .stickies-app { overflow: clip; }
+.sticky-viewport { position: relative; flex: 1; min-height: 0; }
+#stage .sticky-board {
+  position: absolute; inset: 0; overflow: clip; isolation: isolate;
+  touch-action: none; overscroll-behavior: none; outline-offset: -3px;
+}
+#stage .sticky-board__inner {
+  position: absolute; inset: 0; display: block; padding: 0;
+  transform-origin: 0 0; pointer-events: none;
+}
+#stage .sticky-board__inner > :is(.sticky, .day-card) { position: absolute; pointer-events: auto; }
+#stage .sticky-board__inner .sticky { width: 210px !important; }
+#stage .sticky-board__inner .sticky__head { cursor: grab; }
+@container (max-width: 560px) {
+  #stage .sticky-board__inner .sticky { height: 210px; }
+  #stage .sticky-board__inner .sticky__text { min-height: 0; }
+}
+#stage .sticky-board #day-card {
+  display: flex; right: auto; bottom: auto; width: 252px; min-height: 0;
+  max-height: 440px; opacity: 1; cursor: grab; transform: none;
+  user-select: none; overscroll-behavior: contain;
+}
+#stage .sticky-board > #day-card[data-pinned="true"] {
+  max-width: calc(100% - 16px); max-height: min(440px, 62%); touch-action: pan-y;
+}
+#stage .sticky-board > #day-card[data-pinned="true"] > * { flex-shrink: 0; }
+#stage .sticky-board #day-card .day-card__date { touch-action: none; }
+#stage .sticky-board:not([data-tool="select"]) :is(#day-card,.sticky__head,.sticky__drag) { cursor: inherit; }
+#stage .sticky-board #day-card .day-card__tasks { display: flex; }
+#stage .sticky-board #day-card .day-card__quote { display: block; }
+#stage .sticky-board #day-card .day-card__link { position: static; margin-top: 12px; }
+#stage .sticky-board:is(.is-hand, [data-tool="pan"]),
+#stage .sticky-board:is(.is-hand, [data-tool="pan"]) * { cursor: grab; }
+#stage .sticky-board.is-panning, #stage .sticky-board.is-panning *,
+#stage .sticky-board #day-card.is-dragging { cursor: grabbing; user-select: none; }
+#stage .sticky-board__empty { pointer-events: none; z-index: -1; }
+#stage .sticky-board__empty button { pointer-events: auto; }
 /* @modern-k2-end */
+
+/* Board tools stay in screen space; only the cards and artwork move. */
+#stage:not([data-view="stickies"]) :is(#board-pen, #board-tools),
+#board-tools[hidden], #board-tools [hidden] { display: none !important; }
+#board-pen, #board-tools {
+  position: absolute;
+  pointer-events: auto;
+  background: var(--paper-raised);
+  color: var(--ink-soft);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  box-shadow: var(--shadow-soft);
+}
+#board-pen {
+  right: calc(100% + 10px); top: 50%; transform: translateY(-50%);
+  width: 46px; height: 46px; display: grid; place-items: center;
+}
+#board-pen svg { width: 23px; height: 23px; }
+#board-pen[aria-expanded="true"], #board-tools button[aria-pressed="true"] {
+  color: var(--indigo-deep); background: var(--indigo-soft);
+}
+#board-pen:hover, #board-tools button:enabled:hover { box-shadow: inset 0 0 0 1px var(--line-strong); }
+#board-tools {
+  bottom: calc(100% + 12px); left: 50%; transform: translateX(-50%);
+  display: grid; gap: 5px; padding: 7px; width: min(394px, 100vw - 24px);
+  max-height: calc(100dvh - var(--cys-top-clearance) - 118px); overflow: auto;
+  overscroll-behavior: contain; font: 12px/1.4 var(--font-ui);
+}
+#board-tools .board-row { display: flex; align-items: center; justify-content: space-between; gap: 2px; flex-wrap: wrap; }
+#board-tools .board-row + .board-row { border-top: 1px solid var(--line); padding-top: 5px; }
+#board-tools button {
+  display: inline-grid; place-items: center; min-width: 32px; min-height: 34px;
+  padding: 5px; gap: 2px; color: inherit; font: inherit; border-radius: 8px;
+}
+#board-tools button[data-tool] { flex: 1; font-size: 11px; }
+#board-tools button:disabled { opacity: .36; }
+#board-tools button svg { width: 19px; height: 19px; }
+#board-tools button[data-action-text] { padding-inline: 8px; }
+#board-tools [data-swatch]::after { content: ''; width: 16px; height: 16px; border-radius: 50%; background: var(--swatch); }
+#board-tools [data-swatch][aria-pressed="true"]::after { outline: 1.5px solid var(--ink); outline-offset: 2px; }
+#board-tools [data-tip]::after { content: ''; width: var(--tip); height: var(--tip); background: currentColor; border-radius: 50%; }
+#board-tools .board-hint { flex: 1; padding: 0 6px; color: var(--ink-faint); }
+#board-tools .board-handle { cursor: grab; touch-action: none; }
+.sticky-board[data-tool="connect"] .sticky:is(:hover,:focus-visible,.wire-origin) .sticky__head::after {
+  content: ''; position: absolute; right: -5px; top: 50%; width: 10px; height: 10px;
+  background: var(--focus-ring); border: 2px solid var(--paper); border-radius: 50%; pointer-events: none;
+}
+.board-wires .wire-hit:focus-visible { stroke: var(--focus-ring); stroke-opacity: .24; outline: none; }
+#board-tools .board-handle:active { cursor: grabbing; }
+#board-tools .board-meta { font-variant-numeric: tabular-nums; min-width: 48px; }
+#board-tools :focus-visible, #board-pen:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+@media (max-width: 660px) {
+  #stage[data-view="stickies"] #dock-wrap { flex-direction: row; gap: 5px; max-width: calc(100vw - 8px); }
+  #stage[data-view="stickies"] #dock { min-width: 0; gap: 1px; padding: 5px; }
+  #stage[data-view="stickies"] #dock :is(.dock__btn,#settings-btn,#save-pill) {
+    width: min(44px, (100vw - 86px) / 8); min-width: 0; flex: 0 1 auto; padding: 0; margin: 0;
+  }
+  #board-pen { position: static; transform: none; flex: none; width: 38px; height: 42px; }
+  #board-tools button { min-width: 29px; min-height: 38px; }
+  #board-tools button[data-tool] { flex-basis: 28%; }
+  #board-tools .board-handle { display: none; }
+}
+.board-wires { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: hidden; }
+.board-wires .wire-hit { pointer-events: stroke; stroke: transparent; stroke-width: 16; cursor: pointer; }
+.sticky-board:not([data-tool="select"]) .wire-hit { pointer-events: none; }
+.sticky-board[data-tool="connect"] .sticky { cursor: crosshair; }
+.sticky-board[data-tool="connect"] .sticky::before { pointer-events: none; }
+.sticky-board[data-tool="connect"] .sticky:is(:hover,:focus-within,.wire-target), .sticky-board .sticky.wire-origin {
+  outline: 2px solid var(--focus-ring); outline-offset: 3px;
+}
+.sticky-board[data-tool="connect"] .sticky .sticky__body { pointer-events: none; }
+.sticky-board:is([data-tool="pen"],[data-tool="highlight"],[data-tool="erase"]) { cursor: crosshair; }
+.sticky-board[data-tool="pan"] { cursor: grab; }
+.sticky-board:not([data-tool="select"]) .sticky-board__empty { display: none; }
 
 /* Content controls are part of the desk, not another global toolbar. */
 #day-tasks button.day-card__task {
@@ -12772,6 +12884,8 @@ html[data-skin="modern"] .tour__btn:focus-visible {
 
       <div class="windows-layer" id="windows-layer" role="region" aria-label="桌面"></div>
       <div class="dock-wrap" id="dock-wrap">
+        <button id="board-pen" type="button" aria-controls="board-tools" aria-expanded="false" aria-label="桌面画笔" title="桌面画笔"></button>
+        <div id="board-tools" role="group" aria-label="画板工具" hidden></div>
         <nav class="dock" id="dock" aria-label="应用坞">
           <button class="save-pill" id="save-pill" type="button" title="点击立即保存">
             <span class="save-pill__dot" aria-hidden="true"></span>
@@ -12809,7 +12923,7 @@ html[data-skin="modern"] .tour__btn:focus-visible {
      v5: 纸页笔记从纯文本正文升级为「文字块 + 图片块」混排。
      node.content 保留为 blocks 的只读投影（搜索 / 摘要 / 字数 / 导出可用），
      图片字节不进快照，只存 assetId，见 plugin/index.js 的资产路由。 */
-  P.schemaVersion = 7;
+  P.schemaVersion = 8;
 
   /* ---------------- 语言与带参句子 ----------------
      页面源只有中文（唯一 UI 事实源）。构建把 window.__PAPER_LANG__ 注入 <head>，
@@ -12947,6 +13061,10 @@ html[data-skin="modern"] .tour__btn:focus-visible {
   P.referencesText = referencesText;
   /* @references-end */
 
+  P.emptyBoard = function () {
+    return { view: { x: 0, y: 0, zoom: 1 }, today: null, strokes: [], links: [], color: '#456275', width: 4 };
+  };
+
   var MIGRATIONS = {
     1: function v1ToV2(raw) {
       var out = JSON.parse(JSON.stringify(raw));
@@ -13076,6 +13194,11 @@ html[data-skin="modern"] .tour__btn:focus-visible {
       out.meta.migratedAt = Date.now();
       out.meta.updatedAt = Date.now();
       return out;
+    },
+    7: function v7ToV8(raw) {
+      var now = Date.now();
+      var meta = Object.assign({ migratedFrom: 7 }, raw.meta, { migratedAt: now, updatedAt: now });
+      return Object.assign({}, raw, { version: 8, meta: meta, board: P.emptyBoard() });
     }
   };
 
@@ -13562,6 +13685,11 @@ html[data-skin="modern"] .tour__btn:focus-visible {
   }
 
   var strokeIcons = {
+    boardPointer: '<path d="M5 3l15 10-7 1.2L10 21z"/>',
+    boardPen: '<path d="M3 21l3-11 10-6 4 4-6 10zM3 21l6-6M14 5l5 5"/><circle cx="10" cy="14" r="1.4"/>',
+    boardMarker: '<path d="M6 13L16 3l5 5-10 10H6zM8 11l5 5M6 16l-3 4h6l1-2M12 21h9"/>',
+    boardWire: '<circle cx="5" cy="17" r="2.5"/><circle cx="19" cy="7" r="2.5"/><path d="M7.5 17C16 17 8 7 16.5 7"/>',
+    boardFit: '<path d="M3 9V4h6M15 4h6v5M21 15v5h-6M9 20H3v-5"/><rect x="8" y="9" width="8" height="6" rx="1"/>',
     plus: '<path d="M12 5v14M5 12h14"/>',
     minus: '<path d="M6 12h12"/>',
     close: '<path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/>',
@@ -14181,9 +14309,100 @@ html[data-skin="modern"] .tour__btn:focus-visible {
       },
       nodes: [],
       stickies: [],
+      board: validateBoard(P.emptyBoard(), []),
       tasks: [],
       prompts: []
     };
+  }
+
+  /* Board objects are immutable: camera changes and autosave snapshots share
+     the point arrays. Only new strokes need a full scan and a defensive copy. */
+  var boardLimits = Object.freeze({ strokes: 2000, points: 100000, strokePoints: 10000,
+    links: 2000, coordinate: 1000000, translation: 4000000 });
+  var boardColors = ['#456275', '#34362f', '#b96f50', '#7b8f72', '#b3924e', '#9b5b62'];
+  var checkedStrokes = new WeakSet();
+
+  function boardPosition(item, bound) {
+    return item && Number.isFinite(item.x) && Number.isFinite(item.y) && Math.abs(item.x) <= bound && Math.abs(item.y) <= bound;
+  }
+
+  function boardPen(item) {
+    return boardColors.includes(item.color) && Number.isFinite(item.width) && item.width >= 1 && item.width <= 64;
+  }
+
+  function boardStrokes(items) {
+    if (!Array.isArray(items) || items.length > boardLimits.strokes) return null;
+    var ids = new Set(), count = 0, result = [];
+    for (var stroke of items) {
+      if (!stroke || typeof stroke.id !== 'string' || !/^ink_[a-zA-Z0-9_-]{1,96}$/.test(stroke.id) || ids.has(stroke.id)) return null;
+      ids.add(stroke.id);
+      if (!Array.isArray(stroke.points) || !stroke.points.length || stroke.points.length > boardLimits.strokePoints) return null;
+      count += stroke.points.length;
+      if (count > boardLimits.points) return null;
+      if (checkedStrokes.has(stroke)) { result.push(stroke); continue; }
+      if (!boardPen(stroke) || typeof stroke.eraser !== 'boolean' || typeof stroke.highlight !== 'boolean') return null;
+      var points = [];
+      for (var point of stroke.points) {
+        if (!boardPosition(point, boardLimits.coordinate)) return null;
+        points.push(Object.freeze({ x: point.x, y: point.y }));
+      }
+      var copy = Object.freeze({ id: stroke.id, points: Object.freeze(points), color: stroke.color,
+        width: stroke.width, eraser: stroke.eraser, highlight: stroke.highlight });
+      checkedStrokes.add(copy);
+      result.push(copy);
+    }
+    return Object.freeze(result);
+  }
+
+  function boardLinks(items, stickies) {
+    if (!Array.isArray(items) || items.length > boardLimits.links) return null;
+    var endpoints = new Set(stickies.map(function (s) { return s.id; }));
+    var ids = new Set(), result = [];
+    for (var link of items) {
+      if (!link || typeof link.id !== 'string' || !/^link_[a-zA-Z0-9_-]{1,95}$/.test(link.id) || ids.has(link.id)) return null;
+      if (!endpoints.has(link.from) || !endpoints.has(link.to) || link.from === link.to ||
+          !boardColors.includes(link.color) || !['none', 'end', 'both'].includes(link.arrow)) return null;
+      ids.add(link.id);
+      result.push(Object.freeze({ id: link.id, from: link.from, to: link.to, color: link.color, arrow: link.arrow }));
+    }
+    return Object.freeze(result);
+  }
+
+  function validateBoard(raw, stickies, previous) {
+    if (!raw || !boardPen(raw)) return null;
+    var view = raw.view, today = raw.today;
+    if (!boardPosition(view, boardLimits.translation) || !Number.isFinite(view.zoom) || view.zoom < 0.25 || view.zoom > 3) return null;
+    if (today !== null && (!boardPosition(today, boardLimits.coordinate) || !Number.isInteger(today.z) ||
+        today.z < 0 || today.z > 2147483647 || typeof today.pinned !== 'boolean')) return null;
+    var links = previous && previous.links === raw.links ? raw.links : boardLinks(raw.links, stickies);
+    if (!links) return null;
+    var strokes = previous && previous.strokes === raw.strokes ? raw.strokes : boardStrokes(raw.strokes);
+    if (!strokes) return null;
+    return Object.freeze({ view: Object.freeze({ x: view.x, y: view.y, zoom: view.zoom }),
+      today: today && Object.freeze({ x: today.x, y: today.y, z: today.z, pinned: today.pinned }),
+      strokes: strokes, links: links, color: raw.color, width: raw.width });
+  }
+
+  function updateBoard(patch) {
+    if (!patch || typeof patch !== 'object' || Array.isArray(patch)) return null;
+    var keys = Object.keys(patch);
+    if (!keys.length || keys.some(function (key) { return !Object.prototype.hasOwnProperty.call(state.board, key); })) return null;
+    var next = validateBoard(Object.assign({}, state.board, patch), state.stickies, state.board);
+    if (!next) return null;
+    state.board = next;
+    commit('board');
+    return next;
+  }
+
+  /* Trashed endpoints remain in the snapshot for restore. Remove incident
+     edges only on permanent deletion, as part of the same stickies commit. */
+  function forgetLinks(ids) {
+    if (!ids.length || !state.board.links.length) return;
+    var removed = new Set(ids);
+    var links = state.board.links.filter(function (edge) { return !removed.has(edge.from) && !removed.has(edge.to); });
+    if (links.length !== state.board.links.length) {
+      state.board = Object.freeze(Object.assign({}, state.board, { links: Object.freeze(links) }));
+    }
   }
 
   var state = createEmptyState();
@@ -14532,6 +14751,7 @@ html[data-skin="modern"] .tour__btn:focus-visible {
     if (state.meta.welcomeDocId && sampleSet[state.meta.welcomeDocId]) state.meta.welcomeDocId = '';
     var removedStickies = state.stickies.filter(function (n) { return n.sample; }).map(function (n) { return n.id; });
     state.stickies = state.stickies.filter(function (n) { return !n.sample; });
+    forgetLinks(removedStickies);
     var removedTasks = state.tasks.filter(function (n) { return n.sample; }).map(function (n) { return n.id; });
     state.tasks = state.tasks.filter(function (n) { return !n.sample; });
     var result = { nodes: removedNodes, stickies: removedStickies, tasks: removedTasks };
@@ -14546,7 +14766,7 @@ html[data-skin="modern"] .tour__btn:focus-visible {
   /* ---------------- stickies ---------------- */
 
   function topStickyZ() {
-    var top = 0;
+    var top = state.board.today ? state.board.today.z : 0;
     for (var i = 0; i < state.stickies.length; i += 1) {
       var z = Number(state.stickies[i].z);
       if (Number.isFinite(z) && z > top) top = z;
@@ -14617,8 +14837,13 @@ html[data-skin="modern"] .tour__btn:focus-visible {
     if (top >= 100000) {
       /* z 只用于叠放顺序，不该无限增长：到顶后按当前顺序归一化成 1..n。 */
       var ordered = listStickies();
-      ordered.forEach(function (item, index) { item.z = index + 1; });
-      top = ordered.length;
+      var today = state.board.today;
+      var below = today ? ordered.filter(function (item) { return item.z < today.z; }).length : ordered.length;
+      ordered.forEach(function (item, index) { item.z = index + (index < below ? 1 : 2); });
+      if (today) state.board = Object.freeze(Object.assign({}, state.board, {
+        today: Object.freeze(Object.assign({}, today, { z: below + 1 }))
+      }));
+      top = ordered.length + (today ? 1 : 0);
     }
     sticky.z = top + 1;
     sticky.updatedAt = Date.now();
@@ -14634,8 +14859,8 @@ html[data-skin="modern"] .tour__btn:focus-visible {
       text: P.clampStickyText(info.text),
       mode: P.stickyMode(info.mode),
       color: STICKY_COLORS.indexOf(info.color) !== -1 ? info.color : 'butter',
-      x: Number.isFinite(Number(info.x)) ? Math.max(0, Number(info.x)) : 26,
-      y: Number.isFinite(Number(info.y)) ? Math.max(0, Number(info.y)) : 26,
+      x: Number.isFinite(Number(info.x)) ? U.clamp(Number(info.x), -boardLimits.coordinate, boardLimits.coordinate) : 26,
+      y: Number.isFinite(Number(info.y)) ? U.clamp(Number(info.y), -boardLimits.coordinate, boardLimits.coordinate) : 26,
        sample: !!info.sample,
       references: P.normalizeReferences(info.references),
        z: Number.isFinite(Number(info.z)) ? Number(info.z) : topStickyZ() + 1,
@@ -14677,11 +14902,12 @@ html[data-skin="modern"] .tour__btn:focus-visible {
       sticky.mode = nextMode;
     }
     if (Object.prototype.hasOwnProperty.call(changes, 'color') && STICKY_COLORS.indexOf(changes.color) !== -1) sticky.color = changes.color;
-    if (Object.prototype.hasOwnProperty.call(changes, 'x') && Number.isFinite(Number(changes.x))) sticky.x = Math.max(0, Number(changes.x));
-     if (Object.prototype.hasOwnProperty.call(changes, 'y') && Number.isFinite(Number(changes.y))) sticky.y = Math.max(0, Number(changes.y));
+    if (Object.prototype.hasOwnProperty.call(changes, 'x') && Number.isFinite(Number(changes.x))) sticky.x = U.clamp(Number(changes.x), -boardLimits.coordinate, boardLimits.coordinate);
+    if (Object.prototype.hasOwnProperty.call(changes, 'y') && Number.isFinite(Number(changes.y))) sticky.y = U.clamp(Number(changes.y), -boardLimits.coordinate, boardLimits.coordinate);
     if (Object.prototype.hasOwnProperty.call(changes, 'references')) sticky.references = P.normalizeReferences(changes.references);
     sticky.updatedAt = Date.now();
-    commit('stickies', { action: 'update', id: id, textOnly: Object.keys(changes).length === 1 && typeof changes.text === 'string' });
+    commit('stickies', { action: 'update', id: id, textOnly: typeof changes.text === 'string' &&
+      Object.keys(changes).every(function (key) { return key === 'text' || key === 'textModeText'; }) });
     return U.clone(sticky);
   }
 
@@ -14693,6 +14919,7 @@ html[data-skin="modern"] .tour__btn:focus-visible {
     if (!sticky) return null;
     if (!String(sticky.text || '').trim() && !(sticky.references && sticky.references.length)) {
       state.stickies = state.stickies.filter(function (s) { return s.id !== id; });
+      forgetLinks([id]);
       commit('stickies', { action: 'delete', id: id });
       return U.clone(sticky);
     }
@@ -14723,6 +14950,7 @@ html[data-skin="modern"] .tour__btn:focus-visible {
     var sticky = state.stickies.find(function (s) { return s.id === id; });
     if (!sticky) return null;
     state.stickies = state.stickies.filter(function (s) { return s.id !== id; });
+    forgetLinks([id]);
     commit('stickies', { action: 'delete', id: id });
     return U.clone(sticky);
   }
@@ -14736,9 +14964,9 @@ html[data-skin="modern"] .tour__btn:focus-visible {
       return at > 0 && at < cutoff;
     });
     if (!expired.length) return 0;
-    expired.forEach(function (s) { s.trashedAt = s.trashedAt; });
     var ids = expired.map(function (s) { return s.id; });
     state.stickies = state.stickies.filter(function (s) { return ids.indexOf(s.id) === -1; });
+    forgetLinks(ids);
     commit('stickies', { action: 'prune', count: ids.length });
     return ids.length;
   }
@@ -15298,6 +15526,10 @@ html[data-skin="modern"] .tour__btn:focus-visible {
     }
     next.nodes = Array.isArray(incoming.nodes) ? incoming.nodes : [];
     next.stickies = Array.isArray(incoming.stickies) ? incoming.stickies : [];
+    if (incoming.board !== undefined) {
+      next.board = validateBoard(incoming.board, next.stickies);
+      if (!next.board) throw new Error('画板数据无效或超出上限。');
+    }
     next.tasks = Array.isArray(incoming.tasks) ? incoming.tasks : [];
     next.prompts = Array.isArray(incoming.prompts) ? incoming.prompts : [];
     state = next;
@@ -15312,6 +15544,7 @@ html[data-skin="modern"] .tour__btn:focus-visible {
       meta: U.clone(state.meta),
       nodes: U.clone(state.nodes),
       stickies: U.clone(state.stickies),
+      board: state.board,
       tasks: U.clone(state.tasks),
       prompts: U.clone(state.prompts)
     };
@@ -15730,6 +15963,7 @@ html[data-skin="modern"] .tour__btn:focus-visible {
       },
       nodes: nodes,
       stickies: stickies,
+      board: P.emptyBoard(),
       tasks: tasks,
       prompts: prompts
     };
@@ -15757,6 +15991,9 @@ html[data-skin="modern"] .tour__btn:focus-visible {
     defaultFolderId: defaultFolderId,
     getExampleCounts: getExampleCounts,
     clearExamples: clearExamples,
+    boardLimits: boardLimits,
+    getBoard: function () { return state.board; },
+    updateBoard: updateBoard,
     listStickies: listStickies,
     listActiveStickies: listActiveStickies,
     reorderStickies: reorderStickies,
@@ -15799,6 +16036,8 @@ html[data-skin="modern"] .tour__btn:focus-visible {
     hydrationSnapshot: hydrationSnapshot,
     stickyColors: STICKY_COLORS.slice()
   };
+
+  P.validateBoard = function (board, stickies) { return validateBoard(board, stickies); };
 
   /* 皮肤模型只读出口：外壳（启动、设置、选择页）读同一份纯函数，不另写第二套判断。 */
   P.skinModel = {
@@ -16169,16 +16408,18 @@ html[data-skin="modern"] .tour__btn:focus-visible {
         /* 缺 mode 的旧快照一律当普通便签：这一步不需要迁移版本。 */
          mode: stickyModeValue,
         color: ALLOWED_STICKY_COLORS.indexOf(rawSticky.color) !== -1 ? rawSticky.color : 'butter',
-        x: U.clamp(numberOr(rawSticky.x, 26), 0, 20000),
-        y: U.clamp(numberOr(rawSticky.y, 26), 0, 20000),
+        x: U.clamp(numberOr(rawSticky.x, 26), -P.data.boardLimits.coordinate, P.data.boardLimits.coordinate),
+        y: U.clamp(numberOr(rawSticky.y, 26), -P.data.boardLimits.coordinate, P.data.boardLimits.coordinate),
         sample: !!rawSticky.sample,
-        z: U.clamp(numberOr(rawSticky.z, i + 1), 0, 1000000),
+        z: U.clamp(numberOr(rawSticky.z, i + 1), 0, 2147483647),
         trashedAt: Math.max(0, numberOr(rawSticky.trashedAt, 0)),
         createdAt: numberOr(rawSticky.createdAt, now),
         updatedAt: numberOr(rawSticky.updatedAt, now)
       });
     }
 
+    var board = P.validateBoard(raw.board === undefined ? P.emptyBoard() : raw.board, stickies);
+    if (!board) return invalid('画板数据无效或超出上限。');
     var tasks = [];
     var taskIds = {};
     for (i = 0; i < raw.tasks.length; i += 1) {
@@ -16237,6 +16478,7 @@ html[data-skin="modern"] .tour__btn:focus-visible {
       meta: meta,
       nodes: nodes,
       stickies: stickies,
+      board: board,
       tasks: tasks,
       prompts: prompts,
       desktop: desktopResult.value
@@ -16279,7 +16521,7 @@ html[data-skin="modern"] .tour__btn:focus-visible {
     if (snapshot.prefs.skin === 'modern' && !(raw.meta && raw.meta.freeStickyLayout === true)) {
       var active = snapshot.stickies.filter(function (s) { return !s.trashedAt; });
       if (active.length > 1 && active.every(function (s) { return s.x === 26 && s.y === 26; })) {
-        /* 与新建便签的间距一致；超大工作区也不越过校验器的 20000px 上限。 */
+        /* 沿用旧栅格的便签间距。 */
         var columns = Math.max(3, Math.ceil(active.length / 95));
         active.forEach(function (s, i) {
           s.x = 24 + (i % columns) * 232;
@@ -16884,17 +17126,10 @@ html[data-skin="modern"] .tour__btn:focus-visible {
     if (!stage) return { x: 0, y: 0, w: 800, h: 600 };
     var dock = document.getElementById('dock-wrap');
     var reserve = dock ? dock.offsetHeight + (parseFloat(getComputedStyle(dock).bottom) || 0) + 10 : 96;
-    var rightReserve = 0;
-    var dayCard = document.getElementById('day-card');
-    if (dayCard && window.getComputedStyle(dayCard).display !== 'none') {
-      var stageRect = stage.getBoundingClientRect();
-      var cardRect = dayCard.getBoundingClientRect();
-      rightReserve = Math.max(rightReserve, Math.round(stageRect.right - cardRect.left) + 12);
-    }
     return {
       x: 0,
       y: 0,
-      w: Math.max(0, stage.clientWidth - rightReserve),
+      w: stage.clientWidth,
       h: Math.max(0, stage.clientHeight - reserve)
     };
   }
@@ -18556,11 +18791,8 @@ html[data-skin="modern"] .tour__btn:focus-visible {
   }
 
   function quickNewSticky() {
-    var count = P.data.listStickies().length;
-    var x = 34 + (count % 4) * 34;
-    var y = 34 + Math.floor(count / 4) * 28;
-    P.data.createSticky({ x: x, y: y, color: P.data.stickyColors[count % P.data.stickyColors.length], text: '' });
     P.wm.open('stickies');
+    document.querySelector('[data-testid="new-sticky"]').click();
     P.ui.toast('一张便签落在桌面上了。', { kind: 'info' });
   }
 
@@ -19432,6 +19664,393 @@ html[data-skin="modern"] .tour__btn:focus-visible {
     highlight: highlight, notice: notice, cleanup: function (root) { if (active && root.contains(active.field)) active.close(); } };
 })();
 
+/* ===== src/js/apps/board-tools.js ===== */
+(function () {
+  'use strict';
+  var P = window.PaperOS, U = P.util;
+
+  /* @board-geometry-begin */
+  // Start each curve at the nearest facing edge, not at the note's centre.
+  function wirePath(a, b) {
+    var x = a.x + a.w / 2, y = a.y + a.h / 2;
+    var u = b.x + b.w / 2, v = b.y + b.h / 2;
+    var horizontal = Math.abs(u - x) >= Math.abs(v - y);
+    var sign = (horizontal ? u >= x : v >= y) ? 1 : -1;
+    var dx = horizontal ? sign : 0, dy = horizontal ? 0 : sign;
+    x += dx * (a.w / 2 + 2); y += dy * (a.h / 2 + 2);
+    u -= dx * (b.w / 2 + 2); v -= dy * (b.h / 2 + 2);
+    var bend = Math.max(12, Math.min(220, Math.hypot(x - u, y - v) * .45));
+    return 'M' + [x,y] + ' C' + [x + dx*bend,y + dy*bend,u - dx*bend,v - dy*bend,u,v];
+  }
+
+  function existingWire(links, from, to, except) {
+    return links.find(function (l) { return l.id !== except &&
+      ((l.from === from && l.to === to) || (l.from === to && l.to === from)); });
+  }
+
+  // Strokes are immutable, so a history entry only needs references to the
+  // changed array. Undo never restores a camera position or edits a sticky.
+  function boardHistory(read, write) {
+    var past = [], future = [];
+    function apply(patch, source, target) {
+      var before = {}, current = read();
+      Object.keys(patch).forEach(function (key) { before[key] = current[key]; });
+      if (!write(patch)) return false;
+      if (source) source.pop(); else future.length = 0;
+      target.push(before);
+      if (target.length > 40) target.shift();
+      return true;
+    }
+    return {
+      commit: function (patch) { return apply(patch, null, past); },
+      undo: function () { return !!past.length && apply(past[past.length-1], past, future); },
+      redo: function () { return !!future.length && apply(future[future.length-1], future, past); },
+      canUndo: function () { return !!past.length; }, canRedo: function () { return !!future.length; },
+      prune: function (valid) {
+        past.concat(future).forEach(function (entry) {
+          if (entry.links) entry.links = entry.links.filter(function (l) { return valid.has(l.from) && valid.has(l.to); });
+        });
+      }
+    };
+  }
+  /* @board-geometry-end */
+
+  P.mountBoardTools = function (api) {
+    var board = api.board, ctx = api.ctx, cards = api.cards;
+    var pen = document.getElementById('board-pen'), panel = document.getElementById('board-tools');
+    var read = P.data.getBoard, mode = 'select', arrow = 'end';
+    var selected = '', origin = '', drag = null, preview = null, frame = 0, inkSelected = false;
+    var hovered = '', temporary = null, rewiring = null, landing = '';
+    var history = boardHistory(read, function (patch) { return !P.storage.blocked && P.data.updateBoard(patch); });
+    var toolButtons = {}, actions = {}, paints = [], sizes = [];
+    var names = { select: '选取', pen: '画笔', highlight: '荧光笔', connect: '连线', erase: '橡皮', pan: '平移' };
+    var icons = { select: 'boardPointer', pen: 'boardPen', highlight: 'boardMarker', connect: 'boardWire', erase: 'eraser', pan: 'move' };
+    var hints = { select: '拖动卡头、日期或笔迹；Alt + 滚轮缩放', pen: '在空白处画，Shift 画直线', highlight: '在背景上标出重点',
+      connect: '依次点两张便签，或从一张拖到另一张', erase: '只擦除背景笔迹', pan: '拖动画布，双指缩放' };
+    function tool() { return api.panning() ? 'pan' : mode; }
+    function warn() {
+      P.ui.dialog({ title: '画板工具', description: P.storage.blocked ? '当前工作区只读。' : '画板数据无效或超出上限。',
+        actions: [{ label: '知道了', value: true, kind: 'primary' }] });
+    }
+    function commit(patch) {
+      var ok = history.commit(patch);
+      if (!ok) warn();
+      refresh();
+      return ok;
+    }
+    function svg(tag, attrs) {
+      var node = document.createElementNS('http://www.w3.org/2000/svg', tag);
+      Object.entries(attrs).forEach(function (pair) { node.setAttribute(pair[0], pair[1]); });
+      return node;
+    }
+    var wires = svg('svg', { 'class': 'board-wires', 'aria-label': '便签连接线' });
+    board.prepend(wires);
+    var ink = P.createBoardInk(Object.assign({}, api, {
+      tool: tool, warn: warn, commit: commit, color: function () { return read().color; },
+      width: function () { return read().width; }, select: function () {
+        selected = ''; inkSelected = true;
+        panel.hidden = false; pen.setAttribute('aria-expanded','true');
+        sync(); clampPanel(); refresh();
+      }
+    }));
+    function cardId(target) {
+      var el = target && target.closest('.sticky[data-id]');
+      return el && api.inner.contains(el) ? el.dataset.id : '';
+    }
+    var paths = new Map();
+    var guide = svg('path', { fill: 'none', stroke: 'var(--focus-ring)', 'stroke-dasharray': '5 5', 'stroke-width': 2 });
+    wires.appendChild(guide);
+    function drawWires() {
+      var state = read(), viewport = board.getBoundingClientRect(), rects = new Map(), keep = new Set();
+      function rect(id) {
+        if (rects.has(id)) return rects.get(id);
+        var card = cards.get(id);
+        if (!card || card.el.hidden) return null;
+        var r = card.el.getBoundingClientRect();
+        var value = { x:r.left-viewport.left, y:r.top-viewport.top, w:r.width, h:r.height };
+        rects.set(id, value);
+        return value;
+      }
+      var dark = document.documentElement.dataset.theme === 'dark';
+      state.links.forEach(function (link) {
+        var a = rect(link.from), b = rect(link.to);
+        if (!a || !b || Math.min(a.x,b.x) > viewport.width || Math.min(a.y,b.y) > viewport.height ||
+            Math.max(a.x+a.w,b.x+b.w) < 0 || Math.max(a.y+a.h,b.y+b.h) < 0) return;
+        keep.add(link.id);
+        var pair = paths.get(link.id);
+        if (!pair) {
+          var path = svg('path', { fill: 'none', 'stroke-linecap':'round' });
+          var hit = svg('path', { 'class':'wire-hit', fill:'none', 'data-link-id':link.id, tabindex:'0', role:'button', 'aria-label':'选取连接线' });
+          var tip = svg('marker', { id: 'tip-' + link.id, markerWidth: 6, markerHeight: 6, refX: 5, refY: 3, orient:'auto-start-reverse' });
+          tip.appendChild(svg('path',{d:'M0 0L6 3L0 6L1.5 3Z'}));
+          wires.append(tip,path,hit);
+          pair = { path:path, hit:hit, tip:tip };
+          paths.set(link.id,pair);
+        }
+        var d = wirePath(a,b), color = P.boardInkColor(link.color,dark);
+        var marker = 'url(#tip-' + link.id + ')';
+        pair.hit.setAttribute('d',d);
+        pair.hit.setAttribute('tabindex',mode === 'select' ? '0' : '-1');
+        pair.path.setAttribute('d',d);
+        pair.path.setAttribute('stroke',color);
+        pair.tip.firstChild.setAttribute('fill',color);
+        var related = hovered && (link.from === hovered || link.to === hovered);
+        pair.path.setAttribute('stroke-width',selected === link.id || related ? '3.5' : '2');
+        pair.path.setAttribute('opacity',rewiring && rewiring.id === link.id ? '.25' : '1');
+        pair.path.setAttribute('marker-start', link.arrow === 'both' ? marker : 'none');
+        pair.path.setAttribute('marker-end', link.arrow === 'none' ? 'none' : marker);
+      });
+      paths.forEach(function (pair,id) {
+        if (!keep.has(id)) { pair.path.remove(); pair.hit.remove(); pair.tip.remove(); paths.delete(id); }
+      });
+      var start = origin && rect(origin);
+      guide.setAttribute('d',start && preview ? wirePath(start,rect(landing) || preview) : '');
+    }
+    function connect(id) {
+      if (!id || !cards.has(id)) return;
+      if (!origin) { origin = id; cards.get(id).el.classList.add('wire-origin'); refresh(); return; }
+      var from = origin, edit = rewiring;
+      cancel();
+      if (id === from || !cards.has(from)) return;
+      var existing = existingWire(read().links,from,id,edit && edit.id);
+      if (existing) { selected = existing.id; refresh(); return; }
+      if (edit) {
+        var changed = read().links.map(function (l) { return l.id === edit.id ? Object.assign({},l,{[edit.side]:id}) : l; });
+        if (commit({links:changed})) selected = edit.id;
+        return;
+      }
+      var link = {id:U.uid('link'),from:from,to:id,color:read().color,arrow:arrow};
+      if (commit({ links:read().links.concat(link) })) selected = link.id;
+    }
+    function changeLink(patch) {
+      if (!selected) return;
+      commit({ links:read().links.map(function (l) { return l.id === selected ? Object.assign({},l,patch) : l; }) });
+    }
+    function cancel() {
+      ink.cancel();
+      if (cards.has(origin)) cards.get(origin).el.classList.remove('wire-origin');
+      if (cards.has(landing)) cards.get(landing).el.classList.remove('wire-target');
+      landing = '';
+      origin = ''; drag = preview = rewiring = null; refresh();
+    }
+    function deselect() { selected = ''; inkSelected = false; ink.deselect(); }
+    function activate(next) {
+      cancel(); deselect();
+      mode = board.dataset.tool = next;
+      panel.hidden = false; pen.setAttribute('aria-expanded','true');
+      sync(); clampPanel();
+    }
+    function exit() {
+      cancel(); deselect();
+      temporary = null; extra.hidden = true; actions.more.setAttribute('aria-expanded','false');
+      mode = board.dataset.tool = 'select';
+      panel.hidden = true; pen.setAttribute('aria-expanded','false');
+    }
+    function remove() {
+      if (selected) commit({ links:read().links.filter(function (l) { return l.id !== selected; }) });
+      else ink.removeSelected();
+      deselect(); refresh();
+    }
+    function travel(direction) { cancel(); deselect(); history[direction](); refresh(); }
+    async function clear(key, label) {
+      if (!read()[key].length) return;
+      if (await P.ui.confirm({title:label, message:F('将清除整张画板上的 {n} 项，包括当前看不到的部分。便签不受影响，可撤销。',read()[key].length), danger:true, confirmLabel:'清空'})) {
+        cancel(); deselect(); commit({ [key]:[] });
+      }
+    }
+    function row() { var r = U.el('div','board-row'); panel.appendChild(r); return r; }
+    function button(host, name, label, icon, run, caption) {
+      var btn = U.el('button'); btn.type = 'button'; btn.title = label; btn.setAttribute('aria-label',label);
+      if (icon) btn.innerHTML = P.icon(icon);
+      if (caption) btn.appendChild(U.el('span',null,label));
+      if (name) { btn.dataset.boardAction = name; actions[name] = btn; }
+      btn.addEventListener('click', run); host.appendChild(btn); return btn;
+    }
+    pen.innerHTML = P.icon('boardPen');
+    pen.title = pen.getAttribute('aria-label') + ' (B)';
+    ctx.on(pen,'click',function () { if (panel.hidden) activate('pen'); else exit(); });
+    var primary = row();
+    Object.keys(names).forEach(function (t) {
+      var btn = button(primary,'',names[t],icons[t],function () { activate(t); },true);
+      btn.dataset.tool = t; toolButtons[t] = btn;
+    });
+    var palette = row();
+    P.boardColors.forEach(function (c) {
+      var btn = button(palette,'',c.label,null,function () {
+        if (!P.storage.blocked) P.data.updateBoard({color:c.hex});
+        changeLink({color:c.hex}); refresh();
+      });
+      btn.dataset.swatch = c.hex; btn.style.setProperty('--swatch',c.hex); paints.push(btn);
+    });
+    P.boardSizes.forEach(function (s) {
+      var btn = button(palette,'',s.label,null,function () { if (!P.storage.blocked) P.data.updateBoard({width:s.value}); refresh(); });
+      btn.dataset.tip = s.value; btn.style.setProperty('--tip',s.dot+'px'); sizes.push(btn);
+    });
+    var controls = row();
+    button(controls,'undo','撤销','undo',function () { travel('undo'); });
+    button(controls,'redo','重做','redo',function () { travel('redo'); });
+    button(controls,'delete','删除','trash',remove);
+    button(controls,'arrow','切换箭头',null,function () {
+      arrow = {none:'end',end:'both',both:'none'}[arrow]; changeLink({arrow:arrow}); refresh();
+    });
+    button(controls,'minus','缩小','minus',function () { api.zoom(.8); });
+    button(controls,'reset','恢复默认视野',null,api.reset).className = 'board-meta';
+    button(controls,'plus','放大','plus',function () { api.zoom(1.25); });
+    button(controls,'fit','查看全部','boardFit',api.fit);
+    button(controls,'more','更多工具','menu',function () {
+      extra.hidden = !extra.hidden; actions.more.setAttribute('aria-expanded',String(!extra.hidden)); clampPanel();
+    });
+    var extra = row(); extra.hidden = true;
+    function redirect(side) {
+      var current = read().links.find(function (l) { return l.id === selected; });
+      if (!current) return;
+      activate('connect');
+      connect(side === 'to' ? current.from : current.to);
+      rewiring = {id:current.id, side:side};
+      extra.hidden = true; actions.more.setAttribute('aria-expanded','false');
+    }
+    button(extra,'from','更换起点',null,function () { redirect('from'); },true);
+    button(extra,'to','更换终点',null,function () { redirect('to'); },true);
+    button(extra,'pin-today','固定今日卡',null,api.pinToday,true);
+    button(extra,'reset-today','复位今日卡',null,api.resetToday,true);
+    button(extra,'clear-ink','清除笔迹',null,function () { clear('strokes','清除笔迹'); },true);
+    button(extra,'clear-links','清除连线',null,function () { clear('links','清除连线'); },true);
+    var foot = row(), hint = U.el('span','board-hint');
+    var handle = button(foot,'handle','移动工具栏','drag',function (event) { if (event.detail === 0) position(0,0); });
+    ctx.on(handle,'dblclick',function () { position(0,0); });
+    handle.className = 'board-handle'; foot.appendChild(hint); hint.setAttribute('role','status');
+    button(foot,'close','关闭','close',function () { exit(); pen.focus(); });
+    var shiftX = 0, shiftY = 0, moving = null;
+    function position(x,y) {
+      shiftX = x; shiftY = y; panel.style.transform = 'translate(calc(-50% + ' + x + 'px),' + y + 'px)';
+    }
+    function clampPanel() {
+      if (panel.hidden) return;
+      var r = panel.getBoundingClientRect(), top = document.getElementById('stage').getBoundingClientRect().top;
+      position(shiftX + Math.max(0,8-r.left) - Math.max(0,r.right-innerWidth+8),
+        shiftY + Math.max(0,top+8-r.top) - Math.max(0,r.bottom-innerHeight+8));
+    }
+    ctx.on(handle,'pointerdown',function (e) {
+      if (e.button !== 0) return;
+      moving = {id:e.pointerId,x:e.clientX-shiftX,y:e.clientY-shiftY}; handle.setPointerCapture(e.pointerId);
+    });
+    ctx.on(handle,'pointermove',function (e) {
+      if (moving && e.pointerId === moving.id) { position(e.clientX-moving.x,e.clientY-moving.y); clampPanel(); }
+    });
+    ctx.on(handle,'lostpointercapture',function () { moving = null; });
+    ctx.on(window,'resize',clampPanel);
+    function sync() {
+      if (panel.hidden) return;
+      var data = read(), link = selected && data.links.find(function (l) { return l.id === selected; });
+      if (link) arrow = link.arrow; else selected = '';
+      Object.keys(names).forEach(function (key) { toolButtons[key].setAttribute('aria-pressed',String(mode === key)); });
+      paints.forEach(function (b) {
+        b.style.setProperty('--swatch',P.boardInkColor(b.dataset.swatch,document.documentElement.dataset.theme === 'dark'));
+        b.setAttribute('aria-pressed',String(b.dataset.swatch === (link ? link.color : data.color)));
+      });
+      sizes.forEach(function (b) { b.setAttribute('aria-pressed',String(Number(b.dataset.tip) === data.width)); });
+      actions.undo.disabled = !history.canUndo(); actions.redo.disabled = !history.canRedo();
+      actions.delete.disabled = !selected && !inkSelected;
+      actions.from.hidden = actions.to.hidden = !selected;
+      actions.arrow.hidden = !selected && mode !== 'connect';
+      actions.arrow.textContent = {none:'—',end:'→',both:'↔'}[arrow];
+      actions.reset.textContent = Math.round(api.view().zoom*100)+'%';
+      var pinLabel = data.today && data.today.pinned ? '取消固定' : '固定今日卡';
+      actions['pin-today'].textContent = pinLabel; actions['pin-today'].setAttribute('aria-label',pinLabel);
+      actions['pin-today'].title = pinLabel;
+      var text = selected ? '点色块换色，点箭头切换方向' : origin ? '再点另一张便签' : hints[mode];
+      if (hint.textContent !== text) hint.textContent = text;
+    }
+    function refresh() {
+      if (frame) return;
+      frame = requestAnimationFrame(function () { frame = 0; drawWires(); ink.refresh(); sync(); });
+    }
+    function pickWire(e) {
+      var id = e.target.dataset.linkId;
+      if (!id || tool() !== 'select') return;
+      activate('select'); selected = id; sync(); refresh();
+    }
+    ctx.on(wires,'click',pickWire);
+    ctx.on(wires,'keydown',function (e) { if (e.key === 'Enter') pickWire(e); });
+    ctx.on(board,'pointerover',function (e) {
+      var id = cardId(e.target);
+      if (id !== hovered) { hovered = id; refresh(); }
+    });
+    ctx.on(board,'pointerleave',function () { hovered = ''; refresh(); });
+    ctx.on(board,'pointerdown',function (e) {
+      if (e.defaultPrevented || e.button !== 0 || e.isPrimary === false || e.target.closest('button,.paper-chips')) return;
+      var id = cardId(e.target);
+      if (tool() === 'connect' && id) {
+        e.preventDefault(); e.stopPropagation();
+        drag = {id:e.pointerId, start:id, second:!!origin};
+        selected = '';
+        if (!origin) connect(id);
+        board.setPointerCapture(e.pointerId);
+      } else if (!e.target.dataset.linkId) { deselect(); cancel(); }
+    },true);
+    ctx.on(board,'pointermove',function (e) {
+      if (!origin || tool() !== 'connect') return;
+      var next = cardId(document.elementFromPoint(e.clientX,e.clientY));
+      if (next === origin) next = '';
+      if (landing !== next) {
+        if (cards.has(landing)) cards.get(landing).el.classList.remove('wire-target');
+        landing = next;
+        if (cards.has(landing)) cards.get(landing).el.classList.add('wire-target');
+      }
+      var r = board.getBoundingClientRect(); preview = {x:e.clientX-r.left,y:e.clientY-r.top,w:0,h:0}; refresh();
+    });
+    ctx.on(board,'pointerup',function (e) {
+      if (!drag || drag.id !== e.pointerId) return;
+      var id = cardId(document.elementFromPoint(e.clientX,e.clientY));
+      if (id && (drag.second || id !== drag.start)) connect(id);
+      else if (!id) cancel();
+      drag = null;
+    });
+    ctx.on(board,'pointercancel',cancel);
+    ctx.on(window,'blur',function () { temporary = null; cancel(); });
+    ctx.on(document,'keyup',function (e) {
+      if (!temporary || e.key.toLowerCase() !== 'b') return;
+      var before = temporary; temporary = null;
+      if (performance.now() - before.at > 300 && mode === 'pen') {
+        if (before.closed) exit(); else activate(before.mode);
+      }
+    });
+    ctx.on(document,'keydown',function (e) {
+      if (e.defaultPrevented || e.isComposing || e.altKey || document.getElementById('stage').dataset.view !== 'stickies' ||
+          document.querySelector('dialog[open],.tour.is-open,.paper-picker') || e.target.closest?.('input,textarea,select,[contenteditable="true"]')) return;
+      var key = e.key.toLowerCase(), mod = e.ctrlKey || e.metaKey;
+      if (!mod && key === 'escape' && !panel.hidden) { exit(); pen.focus(); }
+      else if (!mod && key === 'b' && !e.repeat) {
+        temporary = {closed:panel.hidden,mode:mode,at:performance.now()}; activate('pen');
+      }
+      else if (mod && (key === 'z' || key === 'y') && !panel.hidden) travel(key === 'y' || e.shiftKey ? 'redo' : 'undo');
+      else if (!mod && (key === 'delete' || key === 'backspace') && (selected || inkSelected)) remove();
+      else if (!mod && key === 'enter' && mode === 'connect' && e.target.matches?.('.sticky')) connect(cardId(e.target));
+      else return;
+      e.preventDefault();
+    });
+    ctx.subscribeWindows(function () {
+      if (document.getElementById('stage').dataset.view !== 'stickies') exit(); else refresh();
+    });
+    ctx.subscribe(function (event) {
+      if (event.type === 'stickies' && !event.textOnly) {
+        if (!['create','update','reorder'].includes(event.action)) {
+          var ids = new Set(P.data.listStickies().concat(P.data.listTrashedStickies()).map(function (s) { return s.id; }));
+          history.prune(ids);
+        }
+        if (origin && !cards.has(origin)) cancel();
+        refresh();
+      } else if (event.type === 'board' || event.type === 'prefs') refresh();
+    });
+    var observer = new MutationObserver(refresh);
+    observer.observe(document.documentElement,{attributes:true,attributeFilter:['data-theme']});
+    ctx.cleanup(function () { observer.disconnect(); cancelAnimationFrame(frame); panel.replaceChildren(); wires.remove(); });
+    board.dataset.tool = mode;
+    refresh();
+    return { tool:tool, refresh:refresh, bounds:ink.bounds, exit:exit, cancel:cancel };
+  };
+})();
+
 /* ===== src/js/apps/stickies.js ===== */
 /* ============================================================
    PAPER OS — Sticky Notes app
@@ -19450,10 +20069,6 @@ html[data-skin="modern"] .tour__btn:focus-visible {
     { id: 'rose', hex: '#ebd0cb' }
   ];
 
-  function isModernSkin() {
-    return document.documentElement.getAttribute('data-skin') === 'modern';
-  }
-
   P.registerApp({
     id: 'stickies',
     name: '便签',
@@ -19465,7 +20080,8 @@ html[data-skin="modern"] .tour__btn:focus-visible {
       var root, board, inner, emptyBox, countEl, search, noResults;
       var refsTrashCount = null;
       var cards = new Map();
-      var resizeObserver = null;
+      var tools, today, camera, spaceHeld = false;
+      var touches = new Map(), pinch, drag, pan, wheelTimer;
 
       function updateTrashCount() {
         if (!refsTrashCount) return;
@@ -19521,7 +20137,7 @@ html[data-skin="modern"] .tour__btn:focus-visible {
         });
       }
 
-      function filterCards() {
+      function filterCards(locate) {
         var query = search.value.trim().toLowerCase();
         var count = 0;
         cards.forEach(function (card) {
@@ -19533,10 +20149,14 @@ html[data-skin="modern"] .tour__btn:focus-visible {
         });
         countEl.textContent = String(count);
         noResults.hidden = !query || !cards.size || count > 0;
-        if (query && count) {
+        if (locate && query && count) {
           var first = inner.querySelector('.sticky:not([hidden])');
-          if (first) first.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+          if (first) {
+            P.data.raiseSticky(first.dataset.id);
+            reveal(first);
+          }
         }
+        refresh();
       }
 
       function clearFilter() {
@@ -19545,37 +20165,30 @@ html[data-skin="modern"] .tour__btn:focus-visible {
         filterCards();
       }
 
-      function stickyById(id) {
-        var card = cards.get(id);
-        return card ? card.item : null;
-      }
-
       function findFreePosition() {
-        var existing = P.data.listStickies();
-        var width = 210;
-        var height = 190;
-        var gapX = 22;
-        var gapY = 18;
-        var available = Math.max(520, board.clientWidth - 34);
-        var cols = Math.max(2, Math.floor(available / (width + gapX)));
-        for (var row = 0; row < 30; row += 1) {
+        var existing = cardBounds();
+        var area = availableArea();
+        var cols = Math.max(1, Math.floor((area.w - 24) / camera.zoom / 232));
+        var rows = Math.max(1, Math.floor((area.h - 24) / camera.zoom / 228));
+        for (var row = 0; row < rows; row += 1) {
           for (var col = 0; col < cols; col += 1) {
-            var x = 24 + col * (width + gapX);
-            var y = 42 + row * (height + gapY);
+            var x = (area.x + 24 - camera.x) / camera.zoom + col * 232;
+            var y = (area.y + 24 - camera.y) / camera.zoom + row * 228;
             var overlap = existing.some(function (s) {
-              return Math.abs(s.x - x) < width * 0.72 && Math.abs(s.y - y) < height * 0.72;
+              return x < s.x + s.w + 10 && x + 220 > s.x && y < s.y + s.h + 10 && y + 220 > s.y;
             });
             if (!overlap) return { x: x, y: y };
           }
         }
-        return { x: 30, y: 30 };
+        var offset = (existing.length % 5 - 2) * 12;
+        return { x: (area.x + area.w / 2 - camera.x) / camera.zoom - 105 + offset,
+          y: (area.y + area.h / 2 - camera.y) / camera.zoom - 95 + offset };
       }
 
       function rebuildBoard() {
         /* DOM 顺序稳定，置顶时不搬走正被点击的按钮或正在编辑的正文。 */
         var items = P.data.listActiveStickies();
         if (countEl) countEl.textContent = String(items.length);
-        if (emptyBox) emptyBox.hidden = items.length !== 0;
         var current = new Set();
         var desired = [];
         items.forEach(function (sticky) {
@@ -19699,14 +20312,13 @@ html[data-skin="modern"] .tour__btn:focus-visible {
           if (event.target.closest('.sticky__body, .sticky__swatches, button, .paper-chips')) return;
           beginDrag(event, card);
         });
-        el.addEventListener('pointerdown', function () {
+        el.addEventListener('pointerdown', function (event) {
+          if (event.defaultPrevented || event.button !== 0 || tool() !== 'select') return;
           P.data.raiseSticky(sticky.id);
-          viewTarget = sticky.id;
-          scheduleViewSave();
         }, true);
         /* 保留键盘移动，Ctrl/Cmd + Alt + 方向键仍交给窗口循环。 */
         el.addEventListener('keydown', function (event) {
-          if (!isModernSkin() || event.target !== el || board.clientWidth <= 560) return;
+          if (event.target !== el) return;
           if (event.ctrlKey || event.metaKey || !event.altKey || !/^Arrow(Left|Right|Up|Down)$/.test(event.key)) return;
           event.preventDefault();
           moveStickyByKeyboard(card, event.key);
@@ -19989,26 +20601,16 @@ html[data-skin="modern"] .tour__btn:focus-visible {
         card.modeBtn.setAttribute('aria-pressed', card.mode === 'list' ? 'true' : 'false');
         card.modeBtn.setAttribute('title', card.mode === 'list' ? '切回普通便签' : '变成待办清单');
         card.modeBtn.setAttribute('aria-label', card.mode === 'list' ? '切回普通便签' : '变成待办清单');
-        /* modern：卡片本身可聚焦（键盘移动入口）；经典保持不可聚焦，tab 顺序不变。 */
-        if (isModernSkin()) {
-          if (card.el.getAttribute('tabindex') !== '0') card.el.tabIndex = 0;
-          card.el.setAttribute('role', 'group');
-          card.el.setAttribute('aria-label', sticky.text ? String(sticky.text).slice(0, 40) : '空白便签');
-        } else if (card.el.getAttribute('tabindex') !== null) {
-          card.el.removeAttribute('tabindex');
-          card.el.removeAttribute('role');
-          card.el.removeAttribute('aria-label');
-        }
+        card.el.tabIndex = 0;
+        card.el.setAttribute('role', 'group');
+        card.el.setAttribute('aria-label', sticky.text ? String(sticky.text).slice(0, 40) : '空白便签');
         if (card.mode !== 'list' && card.text !== document.activeElement) card.text.value = sticky.text || '';
         if (stickyModeOf(sticky) === 'list') syncListRows(card, sticky);
         var progress = progressOf(sticky);
         card.progress.hidden = !progress;
         if (progress) card.progress.textContent = F('{n}/{m}', { n: progress.done, m: progress.total });
         card.el.classList.toggle('is-all-done', !!(progress && progress.all));
-        if (!card.dragging) {
-          card.el.style.left = Math.round(sticky.x) + 'px';
-          card.el.style.top = Math.round(sticky.y) + 'px';
-        }
+        if (!card.dragging) place(card.el, sticky);
         card.date.textContent = U.formatListDate(sticky.updatedAt);
         card.sample.hidden = !sticky.sample;
         P.mentions.chips(card.refs, sticky.references, card.mentions.source, card.mentions.change);
@@ -20020,24 +20622,124 @@ html[data-skin="modern"] .tour__btn:focus-visible {
         }
       }
 
-      function updateBoardSize() {
-        if (!inner) return;
-        if (board.clientWidth <= 560) {
-          inner.style.width = '';
-          inner.style.height = '';
-          return;
+      /* 只有内层做变换。相机平移、指针和边距用 CSS 像素，卡片/笔迹用画布坐标。 */
+      function view() { return Object.assign({}, camera); }
+      function world(clientX, clientY) {
+        var rect = board.getBoundingClientRect();
+        return { x: (clientX - rect.left - camera.x) / camera.zoom,
+          y: (clientY - rect.top - camera.y) / camera.zoom };
+      }
+      function tool() { return tools ? tools.tool() : 'select'; }
+      function refresh() { if (tools) tools.refresh(); }
+      function place(el, pos) {
+        // 窄屏旧规则使用了 !important；两种皮肤下均保留原始世界坐标。
+        el.style.setProperty('left', pos.x + 'px', 'important');
+        el.style.setProperty('top', pos.y + 'px', 'important');
+      }
+      function limit(value, max) { return Math.min(max, Math.max(-max, value)); }
+      function zoomLevel(value) { return Math.min(3, Math.max(0.25, value)); }
+      function saveView() {
+        clearTimeout(wheelTimer);
+        wheelTimer = null;
+        var saved = P.data.getBoard().view;
+        if (camera.x !== saved.x || camera.y !== saved.y || camera.zoom !== saved.zoom) {
+          P.data.updateBoard({ view: view() });
         }
-        var items = P.data.listStickies();
-        var maxX = 0;
-        var maxY = 0;
-        items.forEach(function (s) {
-          maxX = Math.max(maxX, s.x + 210);
-          maxY = Math.max(maxY, s.y + 190);
+      }
+      function paint(x, y, zoom) {
+        var max = P.data.boardLimits.translation;
+        camera = { x: limit(x, max), y: limit(y, max), zoom: zoomLevel(zoom) };
+        inner.style.transform = 'translate(' + camera.x + 'px,' + camera.y + 'px) scale(' + camera.zoom + ')';
+        refresh();
+      }
+      function zoomAt(factor, x, y) {
+        var z = zoomLevel(camera.zoom * factor);
+        var ratio = z / camera.zoom;
+        paint(x - (x - camera.x) * ratio, y - (y - camera.y) * ratio, z);
+      }
+      function zoom(factor) {
+        zoomAt(factor, board.clientWidth / 2, board.clientHeight / 2);
+        saveView();
+      }
+      function reset() { paint(0, 0, 1); saveView(); }
+      function box(el) {
+        return { x: parseFloat(el.style.left), y: parseFloat(el.style.top), w: el.offsetWidth, h: el.offsetHeight };
+      }
+      function cardBounds() {
+        var rects = today.item.pinned ? [] : [box(today.el)];
+        cards.forEach(function (card) { if (!card.el.hidden) rects.push(box(card.el)); });
+        return rects;
+      }
+      // 固定卡覆盖视口时，取其四周最大的空白矩形，避免定位后恰好遮住目标。
+      function availableArea() {
+        var w = board.clientWidth, h = board.clientHeight;
+        if (!today.item.pinned) return { x: 0, y: 0, w: w, h: h };
+        var r = box(today.el), right = r.x + r.w, bottom = r.y + r.h;
+        return [{ x: 0, y: 0, w: r.x, h: h }, { x: right, y: 0, w: w - right, h: h },
+          { x: 0, y: 0, w: w, h: r.y }, { x: 0, y: bottom, w: w, h: h - bottom }]
+          .sort(function (a, b) { return b.w * b.h - a.w * a.h; })[0];
+      }
+      function fit() {
+        var rects = cardBounds().concat(tools.bounds());
+        if (!rects.length) return reset();
+        var x = Infinity, y = Infinity, right = -Infinity, bottom = -Infinity;
+        rects.forEach(function (r) {
+          x = Math.min(x, r.x); y = Math.min(y, r.y);
+          right = Math.max(right, r.x + r.w); bottom = Math.max(bottom, r.y + r.h);
         });
-        var w = Math.max(board.clientWidth, maxX + 58);
-        var h = Math.max(board.clientHeight, maxY + 70);
-        inner.style.width = Math.round(w) + 'px';
-        inner.style.height = Math.round(h) + 'px';
+        var area = availableArea();
+        var z = zoomLevel(Math.min((area.w - 48) / (right - x), (area.h - 48) / (bottom - y)));
+        paint(area.x + (area.w - (x + right) * z) / 2, area.y + (area.h - (y + bottom) * z) / 2, z);
+        saveView();
+      }
+      function reveal(el) {
+        if (el === today.el && today.item.pinned) return;
+        var area = availableArea(), w = area.w, h = area.h;
+        if (!w || !h || el.hidden) return;
+        var r = box(el), z = camera.zoom;
+        var x = camera.x + r.x * z - area.x, y = camera.y + r.y * z - area.y;
+        if (x >= 8 && y >= 8 && x + r.w * z <= w - 8 && y + r.h * z <= h - 8) return;
+        z = zoomLevel(Math.min(z, (w - 32) / r.w, (h - 32) / r.h));
+        paint(area.x + w / 2 - (r.x + r.w / 2) * z, area.y + h / 2 - (r.y + r.h / 2) * z, z);
+        saveView();
+      }
+
+      function pinnedPosition(pos) {
+        var x = Math.max(8, Math.min(pos.x, board.clientWidth - today.el.offsetWidth - 8));
+        var y = Math.max(8, Math.min(pos.y, board.clientHeight - today.el.offsetHeight - 8));
+        return Object.assign({}, pos, { x: x, y: y });
+      }
+      function updateBoardSize() {
+        var state = P.data.getBoard();
+        emptyBox.hidden = !!(cards.size || state.strokes.length || board.clientWidth < 820);
+        if (!today.dragging) {
+          // 默认位置随可用宽度布局；固定后以视口为父节点，只在切换固定状态时搬 DOM。
+          today.item = state.today || { x: Math.max(264, board.clientWidth - 276), y: 24, z: 0, pinned: false };
+          var parent = today.item.pinned ? board : inner;
+          if (today.el.parentNode !== parent) parent.appendChild(today.el);
+          today.el.dataset.pinned = String(today.item.pinned);
+          if (today.item.pinned) today.item = pinnedPosition(today.item);
+          place(today.el, today.item);
+          today.el.style.zIndex = String(10 + today.item.z);
+        }
+        refresh();
+      }
+      function raiseToday() {
+        var top = 0;
+        cards.forEach(function (card) { top = Math.max(top, card.item.z || 0); });
+        if (today.item.z <= top) P.data.updateBoard({ today: Object.assign({}, today.item, { z: top + 1 }) });
+      }
+      function pinToday() {
+        var pos = today.item, max = P.data.boardLimits.coordinate;
+        var x = pos.pinned ? (pos.x - camera.x) / camera.zoom : camera.x + pos.x * camera.zoom;
+        var y = pos.pinned ? (pos.y - camera.y) / camera.zoom : camera.y + pos.y * camera.zoom;
+        var next = { x: limit(x, max), y: limit(y, max), z: pos.z, pinned: !pos.pinned };
+        P.data.updateBoard({ today: next.pinned ? pinnedPosition(next) : next });
+        raiseToday();
+      }
+      function resetToday() {
+        P.data.updateBoard({ today: null });
+        reveal(today.el);
       }
 
       /* 删除不再弹可撤销提示（来不及点、容易误触丢内容）。
@@ -20047,70 +20749,110 @@ html[data-skin="modern"] .tour__btn:focus-visible {
       }
 
       function beginDrag(event, card) {
-        if (event.button !== 0 && event.pointerType === 'mouse') return;
-        if (board.clientWidth <= 560) return;
+        if (event.defaultPrevented || event.button !== 0 || tool() !== 'select' || drag || pan || pinch) return;
         event.preventDefault();
-        var sticky = stickyById(card.id);
-        if (!sticky) return;
-        var startClientX = event.clientX;
-        var startClientY = event.clientY;
-        var startScrollLeft = board.scrollLeft;
-        var startScrollTop = board.scrollTop;
-        var left = sticky.x;
-        var top = sticky.y;
-        var nextX = left;
-        var nextY = top;
-        var started = false;
-
-        function onMove(ev) {
-          if (ev.pointerId !== event.pointerId) return;
-          var dx = ev.clientX - startClientX + (board.scrollLeft - startScrollLeft);
-          var dy = ev.clientY - startClientY + (board.scrollTop - startScrollTop);
-          if (!started) {
-            if (Math.abs(dx) + Math.abs(dy) < 10) return;
-            started = true;
-            card.dragging = true;
-            card.el.classList.add('is-dragging');
+        drag = { id: event.pointerId, card: card, x: event.clientX, y: event.clientY, scale: card.item.pinned ? 1 : camera.zoom };
+        card.el.setPointerCapture(event.pointerId);
+      }
+      function moveDrag(event) {
+        var card = drag.card, dx = event.clientX - drag.x, dy = event.clientY - drag.y;
+        if (!card.dragging && Math.abs(dx) + Math.abs(dy) < 5) return;
+        card.dragging = true;
+        card.el.classList.add('is-dragging');
+        var max = P.data.boardLimits.coordinate;
+        var pos = { x: limit(Math.round(card.item.x + dx / drag.scale), max), y: limit(Math.round(card.item.y + dy / drag.scale), max) };
+        place(card.el, card.item.pinned ? pinnedPosition(pos) : pos);
+        refresh();
+      }
+      function endDrag(cancel) {
+        var card = drag.card;
+        drag = null;
+        if (!card.dragging) return;
+        card.dragging = false;
+        card.el.classList.remove('is-dragging');
+        var nextX = parseFloat(card.el.style.left), nextY = parseFloat(card.el.style.top);
+        if (cancel) place(card.el, card.item);
+        else if (card === today) P.data.updateBoard({ today: Object.assign({}, card.item, { x: nextX, y: nextY }) });
+        else P.data.updateSticky(card.id, { x: nextX, y: nextY });
+        refresh();
+      }
+      function pair() {
+        var points = Array.from(touches.values()), a = points[0], b = points[1];
+        var rect = board.getBoundingClientRect();
+        return { x: (a.x + b.x) / 2 - rect.left, y: (a.y + b.y) / 2 - rect.top,
+          distance: Math.max(1, Math.hypot(b.x - a.x, b.y - a.y)) };
+      }
+      function pointerDown(event) {
+        if (event.pointerType === 'touch') {
+          touches.set(event.pointerId, { x: event.clientX, y: event.clientY });
+          if (touches.size >= 2) {
+            event.preventDefault();
+            event.stopImmediatePropagation();
+            tools.cancel();
+            if (drag) endDrag(true);
+            pan = null;
+            board.classList.remove('is-panning');
+            touches.forEach(function (_, id) { board.setPointerCapture(id); });
+            pinch = { pair: pair(), start: view() };
+            return;
           }
-          nextX = Math.max(8, Math.round(left + dx));
-          nextY = Math.max(8, Math.round(top + dy));
-          if (nextX + 300 > inner.clientWidth) inner.style.width = (nextX + 300) + 'px';
-          if (nextY + 270 > inner.clientHeight) inner.style.height = (nextY + 270) + 'px';
-          card.el.style.left = nextX + 'px';
-          card.el.style.top = nextY + 'px';
-          ev.preventDefault();
         }
-
-        var offMove = ctx.on(document, 'pointermove', onMove, { passive: false });
-        var offUp = ctx.on(document, 'pointerup', finish);
-        var offCancel = ctx.on(document, 'pointercancel', finish);
-
-        function finish(ev) {
-          if (ev.pointerId !== event.pointerId) return;
-          offMove();
-          offUp();
-          offCancel();
-          if (!started) return;
-          card.dragging = false;
-          card.el.classList.remove('is-dragging');
-          if (ev.type === 'pointercancel') {
-            card.el.style.left = Math.round(left) + 'px';
-            card.el.style.top = Math.round(top) + 'px';
-          } else {
-            P.data.updateSticky(card.id, { x: nextX, y: nextY });
+        if (event.button === 1 || (event.button === 0 && (spaceHeld || tool() === 'pan'))) startPan(event);
+      }
+      function startPan(event) {
+        if (pan || drag || pinch || event.defaultPrevented) return;
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        board.focus({ preventScroll: true });
+        pan = { id: event.pointerId, x: event.clientX - camera.x, y: event.clientY - camera.y };
+        board.setPointerCapture(event.pointerId);
+        board.classList.add('is-panning');
+      }
+      function pointerMove(event) {
+        var id = event.pointerId;
+        if (touches.has(id)) touches.set(id, { x: event.clientX, y: event.clientY });
+        if (pinch && touches.has(id)) {
+          if (touches.size < 2) return;
+          var now = pair(), start = pinch.start, first = pinch.pair;
+          var z = zoomLevel(start.zoom * now.distance / first.distance);
+          paint(now.x - (first.x - start.x) * z / start.zoom, now.y - (first.y - start.y) * z / start.zoom, z);
+        } else if (pan && pan.id === id) paint(event.clientX - pan.x, event.clientY - pan.y, camera.zoom);
+        else if (drag && drag.id === id) moveDrag(event);
+        else return;
+        event.preventDefault();
+      }
+      function pointerEnd(event) {
+        var id = event.pointerId;
+        if (drag && drag.id === id) endDrag(event.type !== 'pointerup');
+        if (pan && pan.id === id) {
+          pan = null;
+          board.classList.remove('is-panning');
+          saveView();
+          refresh();
+        }
+        if (touches.delete(id) && pinch) {
+          if (touches.size >= 2) pinch = { pair: pair(), start: view() };
+          else {
+            if (!touches.size) pinch = null;
+            saveView();
           }
-          updateBoardSize();
         }
       }
 
       function moveStickyByKeyboard(card, key) {
         var dx = key === 'ArrowRight' ? 12 : key === 'ArrowLeft' ? -12 : 0;
         var dy = key === 'ArrowDown' ? 12 : key === 'ArrowUp' ? -12 : 0;
-        var x = Math.max(8, Math.round(card.item.x + dx));
-        var y = Math.max(8, Math.round(card.item.y + dy));
-        P.data.raiseSticky(card.id);
-        P.data.updateSticky(card.id, { x: x, y: y });
-        card.el.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+        var x = limit(Math.round(card.item.x + dx), P.data.boardLimits.coordinate);
+        var y = limit(Math.round(card.item.y + dy), P.data.boardLimits.coordinate);
+        if (card === today) {
+          raiseToday();
+          var pos = Object.assign({}, card.item, { x: x, y: y });
+          P.data.updateBoard({ today: pos.pinned ? pinnedPosition(pos) : pos });
+        } else {
+          P.data.raiseSticky(card.id);
+          P.data.updateSticky(card.id, { x: x, y: y });
+        }
+        reveal(card.el);
         var live = document.getElementById('dock-live');
         if (live) live.textContent = P.apps.get('stickies').name + ' · X: ' + x + ', Y: ' + y;
       }
@@ -20119,76 +20861,125 @@ html[data-skin="modern"] .tour__btn:focus-visible {
         clearFilter();
         var pos = findFreePosition();
         if (event && event.type === 'dblclick') {
-          var rect = inner.getBoundingClientRect();
-          pos.x = Math.max(0, Math.min(event.clientX - rect.left - 22, inner.clientWidth - 214));
-          pos.y = Math.max(0, event.clientY - rect.top - 24);
+          pos = world(event.clientX, event.clientY);
+          pos.x -= 22;
+          pos.y -= 24;
         }
         var stickyCount = P.data.listStickies().length;
         var created = P.data.createSticky({
-          x: pos.x,
-          y: pos.y,
+          x: limit(pos.x, P.data.boardLimits.coordinate),
+          y: limit(pos.y, P.data.boardLimits.coordinate),
           color: COLORS[stickyCount % COLORS.length].id,
           text: ''
         });
         var card = cards.get(created.id);
         if (card) {
-          card.el.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-          card.text.focus();
+          reveal(card.el);
+          card.text.focus({ preventScroll: true });
         }
         return created;
       }
 
-      /* 这个窗口正在看什么：滚动位置 + 最后碰过的那张便签。
-         存进窗口 params，跟着 desktop 一起落盘，切走再回来能复原。 */
-      var viewTarget = '';
-      var viewScroll = { left: 0, top: 0 };
-      var viewTimer = null;
-
-      function rememberView() {
-        if (viewTimer) { clearTimeout(viewTimer); viewTimer = null; }
-        if (!board) return;
-        viewScroll.left = Math.round(board.scrollLeft);
-        viewScroll.top = Math.round(board.scrollTop);
-        var payload = viewTarget ? viewTarget + '@' + viewScroll.left + ',' + viewScroll.top
-                                    : '@' + viewScroll.left + ',' + viewScroll.top;
-        ctx.setParams({ view: payload });
-      }
-
-      function scheduleViewSave() {
-        if (viewTimer) clearTimeout(viewTimer);
-        viewTimer = setTimeout(function () { viewTimer = null; rememberView(); }, 260);
-      }
-
-      function restoreView(view) {
-        if (!view || !board) return;
-        var at = String(view).indexOf('@');
-        var id = at > 0 ? String(view).slice(0, at) : '';
-        var pos = at >= 0 ? String(view).slice(at + 1) : String(view);
-        var parts = pos.split(',');
-        var left = Number(parts[0]);
-        var top = Number(parts[1]);
-        if (id) viewTarget = id;
-        if (Number.isFinite(left) && Number.isFinite(top)) {
-          viewScroll.left = left;
-          viewScroll.top = top;
-          board.scrollLeft = left;
-          board.scrollTop = top;
+      function wheel(event) {
+        if (event.ctrlKey || event.metaKey || event.defaultPrevented) return;
+        var magnify = event.altKey;
+        var scroll = event.target.closest('textarea, .sticky__list, #day-card');
+        if (!magnify && !event.shiftKey && scroll && scroll.scrollHeight > scroll.clientHeight) return;
+        event.preventDefault();
+        if (pan || drag || pinch) return;
+        var unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? board.clientHeight : 1;
+        var dx = event.deltaX * unit, dy = event.deltaY * unit;
+        if (magnify) {
+          var rect = board.getBoundingClientRect();
+          zoomAt(Math.exp(-dy * 0.002), event.clientX - rect.left, event.clientY - rect.top);
+        } else {
+          if (event.shiftKey && !dx) { dx = dy; dy = 0; }
+          paint(camera.x - dx, camera.y - dy, camera.zoom);
         }
-        if (id && cards.get(id) && cards.get(id).el) {
-          var cardEl = cards.get(id).el;
-          cardEl.classList.add('is-view-focus');
-          setTimeout(function () { cardEl.classList.remove('is-view-focus'); }, 900);
+        clearTimeout(wheelTimer);
+        wheelTimer = setTimeout(saveView, 100);
+      }
+      function keyDown(event) {
+        if (ctx.windowEl.inert || event.defaultPrevented || event.isComposing || event.ctrlKey || event.metaKey ||
+            event.altKey || event.target.closest('input, textarea, select, [contenteditable], dialog, [role="menu"]') ||
+            document.querySelector('dialog[open], .paper-picker') || (P.tour && P.tour.isOpen())) return;
+        if (event.key === ' ') {
+          if (event.target.closest('button, a, [role="button"]')) return;
+          event.preventDefault();
+          if (!spaceHeld) { spaceHeld = true; board.classList.add('is-hand'); refresh(); }
+          return;
         }
+        if ((event.target !== ctx.windowEl && !board.contains(event.target)) || event.target.closest('button, a')) return;
+        var key = event.key;
+        if (key === '+' || key === '=') zoom(1.2);
+        else if (key === '-') zoom(1 / 1.2);
+        else if (key === '0') reset();
+        else if (key.toLowerCase() === 'f') fit();
+        else if (/^Arrow(Left|Right|Up|Down)$/.test(key)) {
+          paint(camera.x + (key === 'ArrowLeft' ? 64 : key === 'ArrowRight' ? -64 : 0),
+            camera.y + (key === 'ArrowUp' ? 64 : key === 'ArrowDown' ? -64 : 0), camera.zoom);
+          saveView();
+        } else return;
+        event.preventDefault();
+      }
+      function stopGestures() {
+        if (drag) endDrag(true);
+        spaceHeld = false;
+        pan = pinch = null;
+        touches.clear();
+        board.classList.remove('is-panning', 'is-hand');
+        saveView();
+        refresh();
+      }
+      function bindCamera() {
+        today = { el: document.getElementById('day-card') };
+        today.el.tabIndex = 0;
+        inner.appendChild(today.el);
+        ctx.on(today.el, 'pointerdown', function (event) {
+          if (event.defaultPrevented || event.button !== 0 || tool() !== 'select') return;
+          raiseToday();
+          if (!event.target.closest('button, a') && (event.pointerType !== 'touch' || event.target.closest('.day-card__date'))) beginDrag(event, today);
+        });
+        ctx.on(today.el, 'keydown', function (event) {
+          if (event.target !== today.el || !event.altKey || event.ctrlKey || event.metaKey || !/^Arrow(Left|Right|Up|Down)$/.test(event.key)) return;
+          event.preventDefault();
+          moveStickyByKeyboard(today, event.key);
+        });
+        ctx.on(board, 'pointerdown', pointerDown, true);
+        ctx.on(document, 'pointermove', pointerMove, { capture: true, passive: false });
+        ctx.on(document, 'pointerup', pointerEnd, true);
+        ctx.on(document, 'pointercancel', pointerEnd, true);
+        ctx.on(board, 'wheel', wheel, { passive: false });
+        ctx.on(document, 'keydown', keyDown);
+        ctx.on(document, 'keyup', function (event) {
+          if (spaceHeld && event.key === ' ') { spaceHeld = false; board.classList.remove('is-hand'); refresh(); }
+        });
+        ctx.on(document, 'click', function (event) {
+          if (!ctx.windowEl.inert && event.target.closest('[data-testid="dock-home"]')) reset();
+        }, true);
+        ctx.on(board, 'focusin', function (event) {
+          var el = event.target.closest('.sticky, #day-card');
+          if (el && event.target.matches(':focus-visible') && !touches.size && !drag) reveal(el);
+        });
+        ctx.on(window, 'blur', stopGestures);
+        ctx.on(window, 'pagehide', saveView);
+        ctx.subscribeWindows(function () {
+          if (ctx.windowEl.inert && (spaceHeld || touches.size || drag || pan || wheelTimer)) stopGestures();
+        });
+        ctx.cleanup(function () {
+          clearTimeout(wheelTimer);
+          document.getElementById('stage').appendChild(today.el);
+        });
       }
 
       function locateCard(id) {
         clearFilter();
         var card = cards.get(id);
         if (!card) return;
-        viewTarget = id;
         P.data.raiseSticky(id);
+        reveal(card.el);
         P.mentions.highlight(ctx, card.el);
-        scheduleViewSave();
+        ctx.setParams({});
       }
 
       function mount(container, params) {
@@ -20201,7 +20992,7 @@ html[data-skin="modern"] .tour__btn:focus-visible {
           '<button class="paper-btn paper-btn--tiny paper-btn--ghost" type="button" data-testid="open-trash" aria-label="打开废纸篓">废纸篓<span class="trash-count" data-trash-count hidden></span></button>' +
           '<button class="paper-btn paper-btn--tiny" type="button" data-testid="new-sticky">' + P.icon('plus') + ' 新便签</button></div>' +
           '</div>' +
-          '<div class="sticky-board" data-testid="sticky-board">' +
+          '<div class="sticky-viewport"><div class="sticky-board" tabindex="0" role="region" aria-label="便签" data-testid="sticky-board">' +
           '<div class="sticky-board__inner"></div>' +
           '<div class="sticky-search-empty" hidden>没有匹配的便签<button type="button">清除搜索</button></div>' +
           '<div class="sticky-board__empty" hidden><div class="empty-state">' +
@@ -20209,12 +21000,12 @@ html[data-skin="modern"] .tour__btn:focus-visible {
           '<h3 class="empty-state__title">还没有便签</h3>' +
           '<p class="empty-state__text">点右上角「新便签」写下第一句话，内容会自动保存。</p>' +
           '<div class="empty-state__actions"><button class="paper-btn paper-btn--ink" type="button" data-empty-new>新建便签</button></div>' +
-          '</div></div></div>';
+          '</div></div></div></div>';
         ctx.body.appendChild(root);
         board = root.querySelector('.sticky-board');
         inner = root.querySelector('.sticky-board__inner');
         ctx.on(board, 'dblclick', function (event) {
-          if (event.target === inner || event.target === board) newSticky(event);
+          if (tool() === 'select' && !event.defaultPrevented && (event.target === inner || event.target === board)) newSticky(event);
         });
         search = root.querySelector('.sticky-search');
         noResults = root.querySelector('.sticky-search-empty');
@@ -20229,28 +21020,41 @@ html[data-skin="modern"] .tour__btn:focus-visible {
         updateTrashCount();
         var emptyButton = root.querySelector('[data-empty-new]');
         if (emptyButton) emptyButton.addEventListener('click', newSticky);
+        bindCamera();
+        var initial = P.data.getBoard().view;
+        paint(initial.x, initial.y, initial.zoom);
+        rebuildBoard();
+        tools = P.mountBoardTools({ ctx: ctx, board: board, inner: inner, cards: cards, view: view, world: world,
+          zoom: zoom, fit: fit, reset: reset, resetToday: resetToday, pinToday: pinToday,
+          panning: function () { return spaceHeld || !!pan; } });
+        // 选择模式下先给笔迹命中测试机会，再接管空白处的拖动。
+        ctx.on(board, 'pointerdown', function (event) {
+          if (event.button === 0 && tool() === 'select' && (event.target === board || event.target === inner)) startPan(event);
+        });
         ctx.subscribe(function (event) {
           if (event.type === 'stickies' && event.textOnly && cards.has(event.id)) {
             var edited = cards.get(event.id);
             updateCard(edited, edited.item);
           } else if (event.type === 'stickies' || event.type === 'prefs') rebuildBoard();
+          else if (event.type === 'board') {
+            var saved = P.data.getBoard().view;
+            if (!pan && !pinch && !wheelTimer && (saved.x !== camera.x || saved.y !== camera.y || saved.zoom !== camera.zoom)) {
+              paint(saved.x, saved.y, saved.zoom);
+            }
+            updateBoardSize();
+          }
         });
-        resizeObserver = ctx.observeResize(function () { updateBoardSize(); });
-        rebuildBoard();
+        ctx.observeResize(updateBoardSize, board);
+        ctx.observeResize(updateBoardSize, today.el);
         updateBoardSize();
-        /* 先重建卡片，再恢复滚动位置与聚焦的那张。 */
-        if (params && params.view) restoreView(params.view);
         if (params && params.docId) locateCard(params.docId);
-        ctx.on(board, 'scroll', scheduleViewSave, { passive: true });
         ctx.cleanup(function () { P.mentions.cleanup(root); });
-        ctx.cleanup(function () { if (viewTimer) clearTimeout(viewTimer); });
       }
 
       return {
         mount: mount,
         updateParams: function (params) {
           if (params && params.docId) locateCard(params.docId);
-          else if (params && params.view) restoreView(params.view);
         },
         destroy: function () {
           // Subscriptions, observers and timers are released by the window
@@ -22635,6 +23439,417 @@ html[data-skin="modern"] .tour__btn:focus-visible {
   });
 })();
 
+/* ===== src/js/apps/board-ink.js ===== */
+(function () {
+  'use strict';
+
+  var P = window.PaperOS;
+  var U = P.util;
+  P.boardColors = [
+    { hex: '#456275', label: '墨水蓝' },
+    { hex: '#34362f', label: '炭黑' },
+    { hex: '#b96f50', label: '陶土' },
+    { hex: '#7b8f72', label: '鼠尾草' },
+    { hex: '#b3924e', label: '赭石' },
+    { hex: '#9b5b62', label: '旧玫' }
+  ];
+  P.boardSizes = [
+    { value: 2, dot: 3, label: '细' },
+    { value: 4, dot: 5, label: '中细' },
+    { value: 8, dot: 9, label: '中' },
+    { value: 14, dot: 13, label: '粗' }
+  ];
+
+  var darkColors = ['#91c6e6', '#edece4', '#f4a782', '#b2d7a2', '#f1d07d', '#efa2ae'];
+  P.boardInkColor = function (hex, dark) {
+    if (!dark) return hex;
+    var index = P.boardColors.findIndex(function (c) { return c.hex === hex.toLowerCase(); });
+    return index < 0 ? hex : darkColors[index];
+  };
+
+  P.brushWidth = function (size, eraser) {
+    return eraser ? Math.max(10, Math.round(size * 2.5)) : size;
+  };
+
+  P.paintInk = function (g, points, width, color, erase, highlight, path) {
+    if (!g) return;
+    g.save();
+    if (erase) g.globalCompositeOperation = 'destination-out';
+    else if (highlight) g.globalAlpha = 0.38;
+    g.lineCap = g.lineJoin = 'round';
+    g.fillStyle = g.strokeStyle = color;
+    g.lineWidth = width;
+    if (!path) {
+      g.beginPath();
+      trace(g, points, width);
+    }
+    if (points.length === 1) path ? g.fill(path) : g.fill();
+    else path ? g.stroke(path) : g.stroke();
+    g.restore();
+  };
+
+  // Match the midpoint curves used by paintStrokes for paper thumbnails and exports.
+  function trace(path, points, width) {
+    var first = points[0], last = points[points.length - 1];
+    if (points.length === 1) {
+      path.arc(first.x, first.y, width / 2, 0, Math.PI * 2);
+      return;
+    }
+    path.moveTo(first.x, first.y);
+    for (var i = 1; i < points.length - 1; i++) {
+      var a = points[i], b = points[i + 1];
+      path.quadraticCurveTo(a.x, a.y, (a.x + b.x) / 2, (a.y + b.y) / 2);
+    }
+    path.lineTo(last.x, last.y);
+  }
+
+  P.createBoardInk = function (api) {
+    var board = api.board, ctx = api.ctx, canvas = document.createElement('canvas');
+    canvas.className = 'board-ink';
+    canvas.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;pointer-events:none';
+    canvas.setAttribute('aria-hidden', 'true');
+    board.prepend(canvas);
+    var g = canvas.getContext('2d'), selected = null, active = null, frame = 0;
+    var boxes = new WeakMap(), paths = new WeakMap();
+    var visible = new WeakMap();
+
+    // Replay legacy masks in order without writing on load. Subsequent edits
+    // store only independent visible fragments; history retains the original.
+    function strokes() {
+      var raw = P.data.getBoard().strokes;
+      if (visible.has(raw)) return visible.get(raw);
+      var list = raw;
+      if (raw.some(function (s) { return s.eraser; })) {
+        list = [];
+        raw.forEach(function (s) {
+          if (s.eraser) list = cut(list, s);
+          else list.push(s);
+        });
+      }
+      visible.set(raw, list);
+      return list;
+    }
+
+    // Only committed, immutable strokes are cached. A draft grows until pointerup.
+    function box(s) {
+      if (boxes.has(s)) return boxes.get(s);
+      var l = Infinity, t = Infinity, r = -Infinity, b = -Infinity;
+      s.points.forEach(function (p) {
+        l = Math.min(l, p.x); t = Math.min(t, p.y);
+        r = Math.max(r, p.x); b = Math.max(b, p.y);
+      });
+      var result = { x: l - s.width / 2, y: t - s.width / 2, w: r - l + s.width, h: b - t + s.width };
+      boxes.set(s, result);
+      return result;
+    }
+
+    function lerp(a, b, t) { return { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t }; }
+
+    // Flatten the same midpoint curves as trace(), never sample a long line
+    // at fixed distances: even a two-point Shift stroke can cross the eraser.
+    function polyline(points) {
+      if (points.length <= 2) return points;
+      var result = [points[0]];
+      function curve(a, c, b, depth) {
+        if (depth >= 6 || Math.hypot(a.x + b.x - 2*c.x, a.y + b.y - 2*c.y) <= 0.8) {
+          result.push(b); return;
+        }
+        var l = lerp(a, c, .5), r = lerp(c, b, .5), m = lerp(l, r, .5);
+        curve(a, l, m, depth + 1); curve(m, r, b, depth + 1);
+      }
+      for (var i = 1; i < points.length - 1; i++) {
+        curve(result[result.length - 1], points[i], lerp(points[i], points[i+1], .5), 0);
+      }
+      result.push(points[points.length - 1]);
+      return result;
+    }
+
+    // A round brush sweeps a rectangle plus two discs. Intersect those
+    // primitives with a+t*(b-a), then merge their erased parameter intervals.
+    function clipCapsule(a, b, c, d, radius, cuts) {
+      var vx = b.x-a.x, vy = b.y-a.y, len2 = vx*vx + vy*vy;
+      var ux = d.x-c.x, uy = d.y-c.y, len = Math.hypot(ux, uy);
+      function add(lo, hi) {
+        lo = Math.max(0, lo); hi = Math.min(1, hi);
+        if (hi - lo > 1e-9) cuts.push([lo, hi]);
+      }
+      function disc(p) {
+        var x = p.x-a.x, y = p.y-a.y;
+        if (!len2) { if (Math.hypot(x,y) < radius) add(0,1); return; }
+        var t = (x*vx+y*vy)/len2, cross = x*vy-y*vx;
+        var q = radius*radius - cross*cross/len2;
+        if (q > 1e-9) { var dt = Math.sqrt(q/len2); add(t-dt, t+dt); }
+      }
+      disc(c);
+      if (!len) return;
+      disc(d);
+      ux /= len; uy /= len;
+      var lo = 0, hi = 1, x = a.x-c.x, y = a.y-c.y;
+      function slab(p, v, min, max) {
+        if (!v) return p >= min && p <= max;
+        var t = (min-p)/v, u = (max-p)/v;
+        lo = Math.max(lo, Math.min(t,u)); hi = Math.min(hi, Math.max(t,u));
+        return lo < hi;
+      }
+      var normal = y*ux-x*uy, speed = vy*ux-vx*uy;
+      if (!speed && Math.abs(normal) >= radius) return;
+      if (slab(x*ux+y*uy, vx*ux+vy*uy, 0, len) && slab(normal, speed, -radius, radius)) add(lo,hi);
+    }
+
+    function cut(list, eraser) {
+      var mask = polyline(eraser.points), area = box(eraser), result = [], changed = false;
+      // Hierarchical bounds prune distant parts of long handwriting gestures.
+      function range(i, j) {
+        var node = { i:i, j:j };
+        if (j-i > 8) {
+          var mid = (i+j) >> 1, l = node.left = range(i,mid), r = node.right = range(mid,j);
+          node.x = Math.min(l.x,r.x); node.y = Math.min(l.y,r.y);
+          node.maxX = Math.max(l.maxX,r.maxX); node.maxY = Math.max(l.maxY,r.maxY);
+        } else {
+          node.x = node.maxX = mask[i].x; node.y = node.maxY = mask[i].y;
+          for (var k = i+1; k <= j; k++) {
+            node.x = Math.min(node.x,mask[k].x); node.y = Math.min(node.y,mask[k].y);
+            node.maxX = Math.max(node.maxX,mask[k].x); node.maxY = Math.max(node.maxY,mask[k].y);
+          }
+        }
+        return node;
+      }
+      var root = range(0,mask.length-1);
+      list.forEach(function (s) {
+        var bounds = box(s);
+        if (bounds.x > area.x+area.w || bounds.y > area.y+area.h || area.x > bounds.x+bounds.w || area.y > bounds.y+bounds.h) {
+          result.push(s); return;
+        }
+        var line = polyline(s.points), radius = (s.width+eraser.width)/2;
+        var pieces = [], piece = [], touched = false;
+        function end() { if (piece.length) pieces.push(piece); piece = []; }
+        function visit(node, a, b, cuts) {
+          if (Math.max(a.x,b.x)+radius < node.x || Math.max(a.y,b.y)+radius < node.y ||
+              Math.min(a.x,b.x)-radius > node.maxX || Math.min(a.y,b.y)-radius > node.maxY) return;
+          if (node.left) { visit(node.left,a,b,cuts); visit(node.right,a,b,cuts); return; }
+          if (node.i === node.j) clipCapsule(a,b,mask[node.i],mask[node.i],radius,cuts);
+          for (var k = node.i; k < node.j; k++) clipCapsule(a,b,mask[k],mask[k+1],radius,cuts);
+        }
+        for (var i = 0; i < Math.max(1,line.length-1); i++) {
+          var a = line[i], b = line[i+1] || a, cuts = [], t = 0;
+          visit(root,a,b,cuts);
+          cuts.sort(function (u,v) { return u[0]-v[0]; });
+          cuts.forEach(function (interval) {
+            touched = true;
+            if (interval[0] > t + 1e-9) {
+              if (!piece.length) piece.push(lerp(a,b,t));
+              piece.push(lerp(a,b,interval[0]));
+            }
+            end(); t = Math.max(t,interval[1]);
+          });
+          if (t < 1-1e-9) {
+            if (!piece.length) piece.push(lerp(a,b,t));
+            piece.push(b);
+          }
+        }
+        if (!touched) { result.push(s); return; }
+        changed = true; end();
+        pieces.forEach(function (points,index) {
+          result.push(Object.assign({},s,{ id: index ? U.uid('ink') : s.id, points:points }));
+        });
+      });
+      return changed ? result : list;
+    }
+
+    function pathFor(s) {
+      if (!paths.has(s)) {
+        var path = new Path2D();
+        trace(path, s.points, s.width);
+        paths.set(s, path);
+      }
+      return paths.get(s);
+    }
+
+    function paint(s, dark, path) {
+      P.paintInk(g, s.points, s.width, P.boardInkColor(s.color, dark), s.eraser, s.highlight, path);
+    }
+
+    function render() {
+      frame = 0;
+      var w = board.clientWidth, h = board.clientHeight;
+      if (!w || !h || !g) return;
+      var dpr = Math.min(2.5, Math.max(1, window.devicePixelRatio || 1));
+      if (canvas.width !== Math.round(w * dpr)) canvas.width = Math.round(w * dpr);
+      if (canvas.height !== Math.round(h * dpr)) canvas.height = Math.round(h * dpr);
+      var v = api.view(), z = v.zoom, left = -v.x / z, top = -v.y / z;
+      var dark = document.documentElement.dataset.theme === 'dark';
+      var outline = null, found = false;
+      g.clearRect(0, 0, canvas.width, canvas.height);
+      g.save();
+      g.setTransform(dpr * z, 0, 0, dpr * z, dpr * v.x, dpr * v.y);
+      strokes().forEach(function (s) {
+        var b = box(s), dx = 0, dy = 0;
+        if (s.id === selected) {
+          found = true;
+          if (active && active.move) { dx = active.dx; dy = active.dy; }
+          outline = { x: b.x + dx, y: b.y + dy, w: b.w, h: b.h };
+          b = outline;
+        }
+        if (b.x + b.w < left || b.x > left + w / z || b.y + b.h < top || b.y > top + h / z) return;
+        if (dx || dy) { g.save(); g.translate(dx, dy); }
+        paint(s, dark, pathFor(s));
+        if (dx || dy) g.restore();
+      });
+      if (!found) selected = null;
+      if (active && active.draft) paint(active.draft, dark);
+      if (outline) {
+        var pad = 5 / z;
+        g.strokeStyle = dark ? '#a5d8ff' : '#386d95';
+        g.lineWidth = 1.5 / z;
+        g.setLineDash([pad, 3 / z]);
+        g.strokeRect(outline.x - pad, outline.y - pad, outline.w + pad * 2, outline.h + pad * 2);
+      }
+      g.restore();
+    }
+
+    function refresh() { if (!frame) frame = requestAnimationFrame(render); }
+
+    function hit(p) {
+      var list = strokes(), tolerance = 5 / api.view().zoom;
+      // Reverse paint order selects the topmost visible fragment.
+      g.save();
+      g.lineCap = g.lineJoin = 'round';
+      try {
+        for (var i = list.length - 1; i >= 0; i--) {
+          var s = list[i], b = box(s), pad = tolerance;
+          if (p.x < b.x - pad || p.y < b.y - pad || p.x > b.x + b.w + pad || p.y > b.y + b.h + pad) continue;
+          g.lineWidth = s.width + 2 * pad;
+          var a = s.points[0];
+          if (s.points.length === 1 ? Math.hypot(a.x - p.x, a.y - p.y) <= g.lineWidth / 2 : g.isPointInStroke(pathFor(s), p.x, p.y)) {
+            return s;
+          }
+        }
+        return null;
+      } finally { g.restore(); }
+    }
+
+    function release() {
+      var id = active.id;
+      active = null;
+      if (board.hasPointerCapture(id)) board.releasePointerCapture(id);
+      refresh();
+    }
+
+    function cancel() { if (active) release(); }
+    function deselect() { if (selected) { cancel(); selected = null; refresh(); } }
+
+    function begin(e) {
+      if (e.defaultPrevented || active || !g || e.button !== 0 || e.isPrimary === false ||
+          (e.target !== board && e.target !== api.inner)) return;
+      var tool = api.tool();
+      if (['pen', 'highlight', 'erase', 'select'].indexOf(tool) < 0) return;
+      var start = api.world(e.clientX, e.clientY);
+      var next = { id: e.pointerId, start: start, tool: tool, dx: 0, dy: 0 };
+      if (tool === 'select') {
+        next.move = hit(start);
+        if (!next.move) { deselect(); return; }
+        selected = next.move.id;
+        api.select();
+      } else {
+        selected = null;
+        var size = api.width(), erase = tool === 'erase', highlight = tool === 'highlight';
+        next.draft = { id: U.uid('ink'), points: [start], color: api.color(), eraser: erase, highlight: highlight,
+          width: Math.min(64, highlight ? Math.max(8, size * 3) : P.brushWidth(size, erase)) };
+      }
+      e.preventDefault();
+      active = next;
+      board.setPointerCapture(e.pointerId);
+      refresh();
+    }
+
+    function sample(raw, final, zoom) {
+      var p = api.world(raw.clientX, raw.clientY), points = active.draft.points;
+      var last = points[points.length - 1];
+      var distance = Math.hypot(last.x - p.x, last.y - p.y) * zoom;
+      if (!distance || (!final && distance < 0.9)) return;
+      if (points.length >= P.data.boardLimits.strokePoints) {
+        // Thin long strokes progressively, retaining both the start and current tip.
+        active.draft.points = points = points.filter(function (_, i) { return i % 2 === 0; });
+      }
+      points.push(p);
+    }
+
+    function update(e, final) {
+      if (!active || e.pointerId !== active.id) return;
+      if (api.tool() !== active.tool) { cancel(); return; }
+      e.preventDefault();
+      var zoom = api.view().zoom, start = active.start;
+      if (active.move) {
+        var p = api.world(e.clientX, e.clientY);
+        active.dx = p.x - start.x; active.dy = p.y - start.y;
+        if (Math.hypot(active.dx, active.dy) * zoom < 2) active.dx = active.dy = 0;
+      } else {
+        if (e.shiftKey) active.draft.points = [start];
+        else if (!final && e.getCoalescedEvents) {
+          e.getCoalescedEvents().forEach(function (raw) { sample(raw, false, zoom); });
+        }
+        sample(e, final || e.shiftKey, zoom);
+      }
+      refresh();
+    }
+
+    function finish(e) {
+      if (!active || e.pointerId !== active.id) return;
+      update(e, true);
+      if (!active) return;
+      var done = active, list = strokes();
+      release();
+      if (done.move) {
+        if ((!done.dx && !done.dy) || list.indexOf(done.move) < 0) return;
+        var moved = done.move.points.map(function (p) { return { x: p.x + done.dx, y: p.y + done.dy }; });
+        api.commit({ strokes: list.map(function (s) { return s === done.move ? Object.assign({}, s, { points: moved }) : s; }) });
+      } else {
+        var limits = P.data.boardLimits;
+        var next = done.draft.eraser ? cut(list, done.draft) : list.concat(done.draft);
+        if (next === list) return;
+        var count = next.reduce(function (n, s) { return n + s.points.length; }, 0);
+        if (next.length > limits.strokes || count > limits.points || next.some(function (s) { return s.points.length > limits.strokePoints; })) {
+          api.warn(); return;
+        }
+        api.commit({ strokes: next });
+      }
+    }
+
+    function removeSelected() {
+      if (!selected) return false;
+      cancel();
+      var list = strokes(), rest = list.filter(function (s) { return s.id !== selected; });
+      if (rest.length === list.length || !api.commit({ strokes: rest })) return false;
+      deselect();
+      return true;
+    }
+
+    ctx.on(board, 'pointerdown', begin);
+    ctx.on(board, 'pointermove', function (e) { update(e, false); });
+    ctx.on(board, 'pointerup', finish);
+    function interrupted(e) { if (active && e.pointerId === active.id) cancel(); }
+    ctx.on(board, 'pointercancel', interrupted);
+    ctx.on(board, 'lostpointercapture', function (e) {
+      // A touch target inside the board can lose its implicit capture to us.
+      if (e.target === board) interrupted(e);
+    });
+    ctx.on(window, 'blur', cancel);
+    ctx.on(window, 'resize', refresh);
+    var resize = new ResizeObserver(refresh), theme = new MutationObserver(refresh);
+    resize.observe(board);
+    theme.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+    ctx.cleanup(function () {
+      cancel();
+      resize.disconnect(); theme.disconnect();
+      if (frame) cancelAnimationFrame(frame);
+      canvas.remove();
+    });
+    refresh();
+    return { refresh: refresh, cancel: cancel, deselect: deselect, removeSelected: removeSelected,
+      bounds: function () { return strokes().filter(function (s) { return !s.eraser; }).map(function (s) { return Object.assign({}, box(s)); }); } };
+  };
+})();
+
 /* ===== src/js/apps/draw.js ===== */
 /* ============================================================
    PAPER OS — Drawing Paper app
@@ -22647,20 +23862,8 @@ html[data-skin="modern"] .tour__btn:focus-visible {
   var BG = P.DRAW_PAPER;
   var DEFAULT_W = 1200;
   var DEFAULT_H = 800;
-  var COLORS = [
-    { hex: '#456275', label: '墨水蓝' },
-    { hex: '#34362f', label: '炭黑' },
-    { hex: '#b96f50', label: '陶土' },
-    { hex: '#7b8f72', label: '鼠尾草' },
-    { hex: '#b3924e', label: '赭石' },
-    { hex: '#9b5b62', label: '旧玫' }
-  ];
-  var SIZES = [
-    { value: 2, dot: 3, label: '细' },
-    { value: 4, dot: 5, label: '中细' },
-    { value: 8, dot: 9, label: '中' },
-    { value: 14, dot: 13, label: '粗' }
-  ];
+  var COLORS = P.boardColors;
+  var SIZES = P.boardSizes;
 
   P.registerApp({
     id: 'draw',
@@ -23030,33 +24233,15 @@ html[data-skin="modern"] .tour__btn:focus-visible {
       }
 
       function drawSegment(from, to, stroke) {
-        var g = refs.ctx;
-        if (!g) return;
-        g.save();
-        g.lineCap = 'round';
-        g.lineJoin = 'round';
-        g.strokeStyle = stroke.eraser ? BG : stroke.color;
-        g.lineWidth = stroke.width;
-        g.beginPath();
-        g.moveTo(from.x, from.y);
-        g.lineTo(to.x, to.y);
-        g.stroke();
-        g.restore();
+        P.paintInk(refs.ctx, [from, to], stroke.width, stroke.eraser ? BG : stroke.color);
       }
 
       function drawDot(point, stroke) {
-        var g = refs.ctx;
-        if (!g) return;
-        g.save();
-        g.fillStyle = stroke.eraser ? BG : stroke.color;
-        g.beginPath();
-        g.arc(point.x, point.y, stroke.width / 2, 0, Math.PI * 2);
-        g.fill();
-        g.restore();
+        P.paintInk(refs.ctx, [point], stroke.width, stroke.eraser ? BG : stroke.color);
       }
 
       function currentBrushWidth() {
-        return eraser ? Math.max(10, Math.round(brushSize * 2.5)) : brushSize;
+        return P.brushWidth(brushSize, eraser);
       }
 
       function beginStroke(event) {
@@ -24118,7 +25303,7 @@ html[data-skin="modern"] .tour__btn:focus-visible {
     { id: 'dock', title: '从应用坞切换', target: '#dock',
       body: '点底部图标切换应用。试着在日历和便签间切换。导览中的练习不会保存。' },
     { id: 'create', title: '双击空白新建便签', app: 'stickies', target: '[data-testid="new-sticky"]',
-      body: F('在便签桌面<b>双击空白处</b>，或点「新便签」。在下方空白框试试。', {}) },
+      body: F('在桌面<b>双击空白处</b>新建便签。拖日期可移动今日卡。点应用坞左侧画笔，在背景涂写；选「连线」再点两张便签，线会跟着移动。', {}) },
     { id: 'checklist', title: '把便签变成清单并勾选', app: 'stickies', target: '.sticky__mode',
       body: '点便签顶部的清单按钮，再勾选一项。再点一次方框可以撤销。' },
     { id: 'mention', title: '输入 @ 选择工作区或对话', app: 'calendar', target: '[data-task-form] .paper-at', fallback: calendar,
@@ -24173,6 +25358,15 @@ html[data-skin="modern"] .tour__btn:focus-visible {
       blank.dataset.tourBlank = '';
       blank.ondblclick = create;
       button('新便签', create);
+      var demoLine = button('连线', function () {
+        first.hidden = false; second.hidden = false; first.focus(); message('依次点两张便签，或从一张拖到另一张');
+      });
+      demoLine.insertAdjacentHTML('afterbegin', P.icon('boardWire'));
+      var first = button('便签 A', function () { first.setAttribute('aria-pressed','true'); message('再点另一张便签'); });
+      var second = button('便签 B', function () {
+        if (first.getAttribute('aria-pressed') === 'true') message('A → B'); else first.focus();
+      });
+      first.hidden = second.hidden = true;
     } else if (id === 'checklist') {
       var toggle = button('变成待办清单', function () {
         toggle.disabled = true;

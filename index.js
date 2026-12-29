@@ -164,7 +164,7 @@ function validSnapshot(snapshot) {
   return !!snapshot
     && typeof snapshot === 'object'
     && snapshot.format === 'paper-os/workspace'
-    && Number.isSafeInteger(snapshot.version) && snapshot.version >= 1 && snapshot.version <= 7
+    && Number.isSafeInteger(snapshot.version) && snapshot.version >= 1 && snapshot.version <= 8
     && Array.isArray(snapshot.nodes) && Array.isArray(snapshot.tasks) && Array.isArray(snapshot.stickies);
 }
 

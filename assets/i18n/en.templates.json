@@ -1,4 +1,5 @@
 {
+ "将清除整张画板上的 {n} 项，包括当前看不到的部分。便签不受影响，可撤销。": "Clear all {n} items across the board, including hidden ones? Notes will stay. You can undo this.",
  "另 {n} 件": "{n} more",
  "{n}/{m}": "{n}/{m}",
  "{folders} 个文件夹 · {notes} 张纸页 · {drawings} 张画纸": "{folders} folders · {notes} pages · {drawings} drawing sheets",
@@ -105,5 +106,5 @@
  },
  "，其中 {n} 件重要且紧急": ", of which {n} are urgent and important",
  "学习流程 · {n} / {m}": "Learning path · {n} / {m}",
- "在便签桌面<b>双击空白处</b>，或点「新便签」。在下方空白框试试。": "<b>Double-click a blank area</b> on the sticky desk, or tap New sticky. Try it in the box below."
+ "在桌面<b>双击空白处</b>新建便签。拖日期可移动今日卡。点应用坞左侧画笔，在背景涂写；选「连线」再点两张便签，线会跟着移动。": "<b>Double-click a blank area</b> for a sticky. Drag the date to move Today. The pen left of the dock draws behind notes. Choose Connect and tap two notes to link them as they move."
 }

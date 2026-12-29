@@ -99,17 +99,18 @@ test('unmount asks for the final snapshot before releasing the listener', () => 
   assert.match(cleanup, /requestFinalSnapshot\([\s\S]*removeEventListener\('message'/);
 });
 
+const SCHEMA = 8;
 function storageFixture({ host, local, journal, revision = 3 }) {
   const entries = new Map([['local', JSON.stringify(local)], ['recovery', JSON.stringify(journal)]]);
   const window = { __SCHEDULE_HOST_MODE__: true, __SCHEDULE_HOST_SNAPSHOT__: host, __SCHEDULE_HOST_REVISION__: revision,
     localStorage: { getItem: k => entries.get(k), setItem: (k,v) => entries.set(k,v), removeItem: k => entries.delete(k) } };
   const context = { window, LS_KEY: 'local', JOURNAL_KEY: 'recovery', setTimeout, clearTimeout,
-    P: { schemaVersion: 7, ingestWorkspace: snapshot => ({ ok: snapshot.version === 7, snapshot }) } };
+    P: { schemaVersion: SCHEMA, ingestWorkspace: snapshot => ({ ok: snapshot.version === SCHEMA, snapshot }) } };
   runInNewContext(part(page, 'var db = null;', 'P.validateWorkspace = validateWorkspace;'), context);
   return { storage: context.Storage, entries };
 }
 test('host revision beats stale journal and cache clocks; only newer edits with matching base recover', async () => {
-  const snap = t => ({ version: 7, meta: { updatedAt: t } });
+  const snap = t => ({ version: SCHEMA, meta: { updatedAt: t } });
   for (const [baseRevision, at, expected] of [[2, 400, 5], [3, 2, 5], [3, 5, 5], [3, 6, 6], [undefined, 900, 5]]) {
     const { storage } = storageFixture({host: snap(5), local: snap(800), journal: {at: 2000, snapshot: snap(at), baseRevision}});
     assert.equal((await storage.init()).meta.updatedAt, expected);
@@ -117,11 +118,11 @@ test('host revision beats stale journal and cache clocks; only newer edits with 
   }
   const { storage } = storageFixture({host: null, local: snap(800), journal: {snapshot: snap(900), baseRevision: 2}});
   assert.equal(await storage.init(), null, 'a clear tombstone must not resurrect browser data');
-  const future = storageFixture({host: {version: 8}, local: snap(800), journal: {snapshot:snap(900), baseRevision: 3}});
-  assert.equal((await future.storage.init()).version, 8);
+  const future = storageFixture({host: {version: SCHEMA + 1}, local: snap(800), journal: {snapshot:snap(900), baseRevision: 3}});
+  assert.equal((await future.storage.init()).version, SCHEMA + 1);
 });
 test('only the matching Host ACK clears the journal and marks data as saved', async () => {
-  const host = {version: 7, meta: {updatedAt: 1}};
+  const host = {version: SCHEMA, meta: {updatedAt: 1}};
   const { storage, entries } = storageFixture({host});
   await storage.init(); storage.begin(1);
   storage.capture = () => ({...host, meta: {updatedAt: 3}});

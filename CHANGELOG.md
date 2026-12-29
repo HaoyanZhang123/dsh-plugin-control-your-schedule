@@ -1,5 +1,49 @@
 # Changelog
 
+## [1.1.0] - 2026-12-29
+
+## 中文
+
+首页现在是一张可以向四周展开的自由画板。用画笔标注一块区域，或用连线把两张便签串起来：移动便签时，手写批注留在原处，连接线跟着便签走。
+
+**变更概览**：新增 3 项 · 优化 2 项
+
+### 新增
+
+- 应用坞左侧的桌面画笔支持六色、四档粗细、荧光笔和局部擦除。按住 `Shift` 画直线，切到「选取」可移动或删除笔迹。独立画纸仍单独保存。
+- 依次点两张便签或从一张拖到另一张建立连接。可调整颜色、箭头和端点；从废纸篓恢复便签时，关联的连线也会恢复。
+- 拖动空白处可四向平移，使用 `Alt + 滚轮`、双指或工具栏在 25%–300% 间缩放。画板记住上次视野，也支持查看全部和复位。
+
+### 优化
+
+- 今日卡不再占用固定右栏。拖动日期即可移动整张卡，也可以固定到屏幕上，平移画板时仍看得到今天的任务。
+- 新手导览加入画笔、今日卡和连线练习，示范不会写入你的便签。
+
+### 重要说明
+
+工作区从 v7 升级到 v8。升级前请备份整个 `control-your-schedule` 数据目录，包括图片。旧版无法读取 v8，请勿交替写入。每张画板最多保存 2,000 条笔迹、100,000 个采样点和 2,000 条连线。
+
+## English
+
+The sticky desk now extends in every direction. Sketch a note in the margin or connect two stickies. Move a sticky and the connector follows, while freehand ink stays where you drew it.
+
+**Summary**: Added 3 · Improved 2
+
+### Added
+
+- The Desk pen to the left of the dock offers six colours, four widths, a highlighter and a partial eraser. Hold `Shift` for straight lines or use Select to move or delete strokes. Drawing paper remains separate.
+- Tap two notes or drag between them to connect them. Change colours, arrowheads and endpoints. Restoring a note from the trash restores its connections too.
+- Drag empty space to pan in any direction. Zoom from 25% to 300% with `Alt + wheel`, a pinch or the toolbar. The board remembers your view and offers Fit all and Reset.
+
+### Improved
+
+- The Today card no longer reserves a column. Drag the date to move the whole card, or pin it to the screen to keep tasks visible while panning.
+- The guided tour introduces the pen, Today card and connections without writing practice data to your notes.
+
+### Important Notes
+
+The workspace migrates from v7 to v8. Back up the entire `control-your-schedule` data directory, including images, before upgrading. Older versions cannot read v8; do not alternate writers. Each board supports up to 2,000 strokes, 100,000 sampled points and 2,000 connections.
+
 ## [1.0.0] - 2026-12-26
 
 ## 中文

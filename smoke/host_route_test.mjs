@@ -225,6 +225,25 @@ await writeFile(join(dir, 'workspace.json'), JSON.stringify(legacy));
 assert.equal((await read()).revision, 0);
 assert.equal((await write('POST', {snapshot:v7, baseRevision:0})).status, 200);
 assert.deepEqual(JSON.parse(await readFile(join(dir, 'workspace.v6.backup.json'))), legacy);
+const board = {
+  view: {x: -50, y: 12, zoom: 0.75}, today: {x: -100, y: -25, z: 3, pinned: true},
+  strokes: [{id: 'ink_a', points: [{x: -25, y: 5}], color: '#456275', width: 4, eraser: false, highlight: true}],
+  links: [{id: 'link_a', from: 'a', to: 'b', color: '#34362f', arrow: 'both'}], color: '#456275', width: 4,
+};
+const v8 = {...v7, version: 8, stickies: [{id: 'a', x: -10}, {id: 'b', y: -12}], board};
+assert.equal((await write('POST', {snapshot: {...v8, version: 9}, baseRevision: 1})).status, 400);
+assert.equal((await write('POST', {snapshot: v8, baseRevision: 1})).status, 200);
+assert.deepEqual(JSON.parse(await readFile(join(dir, 'workspace.v7.backup.json'))).snapshot, v7);
+for (const [baseRevision, done] of [[2, true], [3, false]]) {
+  const patched = await write('PATCH', {...patch, baseRevision, done});
+  assert.equal(patched.status, 200);
+  const result = await patched.json();
+  assert.deepEqual(await read(), result);
+  assert.equal(result.snapshot.version, 8);
+  assert.equal(result.snapshot.tasks[0].doneOn.includes(patch.day), done);
+  assert.deepEqual(result.snapshot.board, board);
+  assert.deepEqual(result.snapshot.stickies, v8.stickies);
+}
 const future = { ...legacy, snapshot: {...v7, version: 99} };
 await writeFile(join(dir, 'workspace.json'), JSON.stringify(future));
 assert.equal((await write('PATCH', {...patch, baseRevision:0})).status, 422);

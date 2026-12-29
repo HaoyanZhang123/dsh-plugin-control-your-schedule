@@ -507,12 +507,30 @@ const readViews = () => run(function () {
     settingsBottom: reachable('settings-btn'), saveBottom: reachable('save-pill') };
 });
 
+function boardViewSaved(start, moved, end) {
+  if (!start?.live || !moved?.live || !end?.live || !end.saved) return false;
+  const { x, y, zoom } = end.live;
+  return moved.live.x === start.live.x - 96 && moved.live.y === start.live.y + 68
+    && moved.live.zoom === start.live.zoom
+    && Math.abs(moved.left - start.left + 96) < 1 && Math.abs(moved.top - start.top - 68) < 1
+    && zoom > moved.live.zoom && zoom <= 3 && Math.abs(end.width / moved.width - zoom / moved.live.zoom) < 0.01
+    && Number.isFinite(x) && Number.isFinite(y) && x === end.saved.x && y === end.saved.y && zoom === end.saved.zoom;
+}
+
 if (process.argv.includes('--self-test')) {
   /* Judge the judge without a browser: no page load, no shot, no artifact. */
   const positiveBefore = { chooser: true, cards: 2, names: ['纸屿经典', '原生柔光'], dialogs: 1, tourOpen: false };
   const positiveAfter = { dialogs: 0, tourOpen: true };
   const positiveClose = { clicked: true, label: '关闭' };
   let failures = 0;
+  const start = { live: { x: 0, y: 0, zoom: 1 }, left: 100, top: 100, width: 200 };
+  const moved = { live: { x: -96, y: 68, zoom: 1 }, left: 4, top: 168, width: 200 };
+  const end = { live: { x: -132, y: 32, zoom: 1.25 }, width: 250 };
+  end.saved = { ...end.live };
+  if (!boardViewSaved(start, moved, end) || boardViewSaved(start, moved, { ...end, saved: moved.live })
+      || boardViewSaved(start, { ...moved, left: start.left }, end) || boardViewSaved(start, moved, { ...end, width: 200 })) {
+    failures += 1; console.log('FAIL | board view must move, scale and match the captured snapshot');
+  } else console.log('PASS | board view rejects stale snapshots and missing transforms');
   /* Tour DOM contract: source-only structure check, no browser or real UI input. */
   const tourPage = readFileSync(join(ROOT, 'assets', 'paper-os.html'), 'utf8');
   const tourSource = tourPage.slice(tourPage.lastIndexOf('/* ===== guided tour ===== */'), tourPage.indexOf('/* The desk owns edits'));
@@ -767,6 +785,7 @@ const ev = async (expression) => {
   return r.result && r.result.result ? r.result.result.value : undefined;
 };
 const run = (fn) => ev('(' + fn.toString() + ')()');
+const runWith = (fn, args) => ev('(' + fn.toString() + ')(' + args.map(function (one) { return JSON.stringify(one); }).join(',') + ')');
 /* 导航是异步的：Page.navigate/Page.reload 未提交时 evaluate 会落回旧文档，而旧文档的
    __PAPER_OS_READY__ 仍是 true —— 会把上一页的状态当成新页面的结果（k3 只读夹具实测
    偶发 blocked=false）。导航前在旧文档写标记，waitReady 只认"标记不存在 + READY"。 */
@@ -1120,7 +1139,7 @@ const version = await ev('window.PaperOS.version');
 if (version && version !== '__PAGE_VERSION__') ok('page version injected by the build', String(version));
 else bad('page version injected by the build', String(version));
 const schema = await ev('window.PaperOS.schemaVersion');
-if (schema === 7) ok('schema is v7'); else bad('schema is v7', String(schema));
+if (schema === 8) ok('schema is v8'); else bad('schema is v8', String(schema));
 
 // The Chinese page is the source of truth: it runs with the zh runtime and F() keeps the wording.
 const zhRuntime = await ev('({ lang: (window.PaperOS && window.PaperOS.lang) || "", sample: window.PaperOS ? window.PaperOS.F("{n} 张纸页", 2) : "" })');
@@ -1332,30 +1351,41 @@ else bad('sticky z-order + trash + restore', JSON.stringify(sticky));
 
 await stageGuard("sticky drag from the card body (not just a handle)");
 // --- sticky drag from the card body (not just a handle) ---
-const drag = await run(function () {
+const dragId = await run(function () {
   var P = window.PaperOS;
   var created = P.data.createSticky({ text: '拖我', color: 'butter', x: 40, y: 40 });
   P.wm.open('stickies');
-  var card = document.querySelector('.sticky[data-id=' + created.id + ']');
-  if (!card) return { error: 'card not rendered' };
-  var startX = parseInt(card.style.left, 10);
-  var startY = parseInt(card.style.top, 10);
-  var box = card.getBoundingClientRect();
-  // Grab the empty area under the text, which used to be dead space.
-  var x = box.left + box.width / 2;
-  var y = box.top + box.height - 18;
-  var opts = { bubbles: true, cancelable: true, clientX: x, clientY: y, pointerId: 1, pointerType: 'mouse', button: 0, isPrimary: true };
-  card.dispatchEvent(new PointerEvent('pointerdown', opts));
-  document.dispatchEvent(new PointerEvent('pointermove', Object.assign({}, opts, { clientX: x + 60, clientY: y + 40 })));
-  document.dispatchEvent(new PointerEvent('pointerup', Object.assign({}, opts, { clientX: x + 60, clientY: y + 40 })));
-  var after = document.querySelector('.sticky[data-id=' + created.id + ']');
-  return {
-    start: { x: startX, y: startY },
-    end: { x: parseInt(after.style.left, 10), y: parseInt(after.style.top, 10) },
-    dragged: parseInt(after.style.left, 10) !== startX
-  };
+  return created.id;
 });
-if (drag && drag.dragged) ok('sticky moves when grabbed by the card body', JSON.stringify(drag));
+await waitAnimationsIdle();
+const drag = await runWith(function (id) {
+  var card = document.querySelector('.sticky[data-id="' + id + '"]');
+  if (!card) return { error: 'card not rendered' };
+  var box = card.getBoundingClientRect();
+  // Use the exposed bottom margin, never the header/handle or text editor.
+  var x = Math.round(box.left + box.width / 2);
+  for (var y = Math.floor(box.bottom) - 4; y >= box.bottom - 30; y -= 2) {
+    var hit = document.elementFromPoint(x, y);
+    if (hit === card || (card.contains(hit) && hit.closest('.sticky__foot') && !hit.closest('button,.paper-chips'))) {
+      return { x: x, y: y, left: box.left, top: box.top };
+    }
+  }
+  return { error: 'no exposed paper below editor' };
+}, [dragId]);
+if (Number.isFinite(drag?.x)) {
+  const at = (type, dx, dy, buttons) => send('Input.dispatchMouseEvent', {
+    type, x: drag.x + dx, y: drag.y + dy, button: 'left', buttons, clickCount: 1,
+  });
+  await at('mousePressed', 0, 0, 1);
+  await at('mouseMoved', 30, 20, 1);
+  await at('mouseMoved', 60, 40, 1);
+  await at('mouseReleased', 60, 40, 0);
+  await waitAnimationsIdle();
+  drag.end = await runWith(function (id) {
+    return document.querySelector('.sticky[data-id="' + id + '"]').getBoundingClientRect().toJSON();
+  }, [dragId]);
+}
+if (drag?.end && Math.abs(drag.end.left - drag.left - 60) < 1 && Math.abs(drag.end.top - drag.top - 40) < 1) ok('sticky moves when grabbed by the card body', JSON.stringify(drag));
 else bad('sticky moves when grabbed by the card body', JSON.stringify(drag));
 
 await stageGuard("trash dialog lists what was deleted");
@@ -1589,7 +1619,6 @@ await stageGuard("theme");
 // --- theme ---
 // 便签右下角日期的可读性：深色下曾经是深棕压在深色便签上（同色），
 // 这里按 WCAG 相对亮度实测「日期色（含透明度叠到便签底）对便签底色」的对比度。
-const runWith = (fn, args) => ev('(' + fn.toString() + ')(' + args.map(function (one) { return JSON.stringify(one); }).join(',') + ')');
 const stickyContrast = (selector) => runWith(function (sel) {
   var P = window.PaperOS;
   P.wm.open('stickies');
@@ -2547,35 +2576,40 @@ else bad('the four urgency levels paint four different colours', JSON.stringify(
 
 await stageGuard("per-app view survives into the saved snapshot");
 // --- per-app view survives into the saved snapshot ---
-const viewState = await run(function () {
+await run(function () {
   var P = window.PaperOS;
   for (var i = 0; i < 32; i += 1) {
     P.data.createSticky({ text: '便签 ' + i, color: 'butter', x: 24 + (i % 3) * 230, y: 42 + Math.floor(i / 3) * 200 });
   }
   P.wm.open('stickies');
-  var shell = document.querySelector('.desk-view[data-app-id=stickies]');
-  var board = shell.querySelector('.sticky-board');
-  var scrolled = false;
-  if (board.scrollHeight > board.clientHeight + 40) {
-    board.scrollTop = 220;
-    board.dispatchEvent(new Event('scroll'));
-    scrolled = board.scrollTop > 0;
-  }
-  return { scrolled: scrolled };
 });
-await sleep(900);
-const viewInSnapshot = await run(function () {
+await waitAnimationsIdle();
+const readBoardView = () => run(function () {
   var P = window.PaperOS;
-  var win = P.wm.getWindows().filter(function (w) { return w.appId === 'stickies'; })[0];
-  var snap = P.storage.capture();
-  var saved = (snap.desktop.windows || []).filter(function (w) { return w.appId === 'stickies'; })[0];
-  return {
-    live: win && win.params ? win.params.view : null,
-    saved: saved && saved.params ? saved.params.view : null,
-  };
+  var board = document.querySelector('.sticky-board').getBoundingClientRect();
+  var card = document.querySelector('.sticky-board__inner .sticky').getBoundingClientRect();
+  return { live: P.data.getBoard().view, saved: P.storage.capture().board.view,
+    left: card.left, top: card.top, width: card.width,
+    cx: Math.round(board.left + board.width / 2), cy: Math.round(board.top + board.height / 2) };
 });
-if (viewState && viewState.scrolled && viewInSnapshot && viewInSnapshot.saved) ok('sticky scroll position reaches the saved snapshot', JSON.stringify(viewInSnapshot));
-else bad('sticky scroll position reaches the saved snapshot', JSON.stringify({ viewState: viewState, snap: viewInSnapshot }));
+const initialBoard = await readBoardView();
+let pannedBoard, zoomedBoard;
+if (initialBoard?.live) {
+  const { cx, cy } = initialBoard;
+  const middle = (type, x, y, buttons) => send('Input.dispatchMouseEvent', { type, x, y, button: 'middle', buttons, clickCount: 1 });
+  await middle('mousePressed', cx, cy, 4);
+  await middle('mouseMoved', cx - 48, cy + 34, 4);
+  await middle('mouseMoved', cx - 96, cy + 68, 4);
+  await middle('mouseReleased', cx - 96, cy + 68, 0);
+  await sleep(900);
+  pannedBoard = await readBoardView();
+  // Alt+wheel zooms the board; Ctrl/Cmd+wheel belongs to the host.
+  await send('Input.dispatchMouseEvent', { type: 'mouseWheel', x: cx, y: cy, deltaX: 0, deltaY: -120, modifiers: 1 });
+  await sleep(900);
+  zoomedBoard = await readBoardView();
+}
+(boardViewSaved(initialBoard, pannedBoard, zoomedBoard) ? ok : bad)('board pan and zoom reach the saved snapshot',
+  JSON.stringify({ initialBoard, pannedBoard, zoomedBoard }));
 
 await stageGuard("the teardown path can force a synchronous save");
 // --- the teardown path can force a synchronous save ---
@@ -2922,11 +2956,13 @@ const promptMigration = await run(function () {
   /* a v3 file written before the library existed has no prompts key at all */
   var legacy = JSON.parse(JSON.stringify(snap));
   legacy.version = 3;
+  delete legacy.board;
   delete legacy.prompts;
   var legacyResult = P.ingestWorkspace(legacy);
-  /* a v5 file with the library explicitly emptied must stay empty after v7 migration */
+  /* a v5 file with the library explicitly emptied must stay empty after v8 migration */
   var emptied = JSON.parse(JSON.stringify(snap));
   emptied.version = 5;
+  delete emptied.board;
   emptied.prompts = [];
   emptied.meta = Object.assign({}, emptied.meta, { sampleClearedAt: Date.now(), promptsSeededAt: Date.now() });
   var emptyResult = P.ingestWorkspace(emptied);
@@ -2939,9 +2975,9 @@ const promptMigration = await run(function () {
     emptyVersion: emptyResult.ok ? emptyResult.snapshot.version : -1
   };
 });
-if (promptMigration && promptMigration.legacyOk && promptMigration.legacyVersion === 7 && promptMigration.legacyCount === 0) ok('a v3 file without a prompts field migrates to v7 with no stored samples', JSON.stringify(promptMigration));
-else bad('a v3 file without a prompts field migrates to v7 with no stored samples', JSON.stringify(promptMigration));
-if (promptMigration && promptMigration.emptyOk && promptMigration.emptyVersion === 7 && promptMigration.emptyCount === 0) ok('an emptied v5 prompt library stays empty after migration', JSON.stringify(promptMigration));
+if (promptMigration && promptMigration.legacyOk && promptMigration.legacyVersion === 8 && promptMigration.legacyCount === 0) ok('a v3 file without a prompts field migrates to v8 with no stored samples', JSON.stringify(promptMigration));
+else bad('a v3 file without a prompts field migrates to v8 with no stored samples', JSON.stringify(promptMigration));
+if (promptMigration && promptMigration.emptyOk && promptMigration.emptyVersion === 8 && promptMigration.emptyCount === 0) ok('an emptied v5 prompt library stays empty after migration', JSON.stringify(promptMigration));
 else bad('an emptied v5 prompt library stays empty after migration', JSON.stringify(promptMigration));
 
 const promptLimits = await run(function () {
@@ -3129,6 +3165,9 @@ const measureView = function (id) {
   var app = body.firstElementChild;
   var dock = document.getElementById('dock').getBoundingClientRect();
   var list = app.querySelector('.prompts-list');
+  var day = document.getElementById('day-card');
+  var board = app.querySelector('.sticky-board');
+  var pen = document.getElementById('board-pen').getBoundingClientRect();
   var rows = list ? Array.from(list.querySelectorAll('.prompt-item')).filter(function (el) {
     var row = el.getBoundingClientRect(), box = list.getBoundingClientRect();
     return row.height > 0 && row.top >= box.top - 1 && row.bottom <= box.bottom + 1;
@@ -3142,7 +3181,10 @@ const measureView = function (id) {
     same: view === window.__resizeView, overflow: root.scrollWidth - root.clientWidth, clipped: clipped,
     handles: document.querySelectorAll('.win-resize, .window__titlebar').length,
     columns: getComputedStyle(app).gridTemplateColumns.split(' ').length, rows: rows, listHeight: list && list.clientHeight,
-    coarse: matchMedia('(pointer: coarse)').matches, dayVisible: !!document.getElementById('day-card').getClientRects().length };
+    coarse: matchMedia('(pointer: coarse)').matches, dayVisible: !!day.getClientRects().length,
+    boardLayout: !!board && board.contains(day) && board.clientWidth >= r.width * 0.9
+      && pen.width > 0 && pen.left >= 0 && pen.right <= innerWidth && pen.bottom <= innerHeight
+      && (pen.right <= dock.left || pen.left >= dock.right) };
 };
 const resizeTo = async (width, height, touch, id) => {
   await send('Emulation.setTouchEmulationEnabled', { enabled: touch, maxTouchPoints: touch ? 5 : 1 });
@@ -3151,12 +3193,12 @@ const resizeTo = async (width, height, touch, id) => {
   const v = measured.value;
   const pass = measured.stable >= SETTLE_STREAK && v && v.viewportW === width && v.viewportH === height && v.same
     && v.width > width * 0.65 && v.height > height * 0.5 && v.inBounds && v.dock && !v.handles && v.overflow === 0
-    && !v.clipped && !v.dayVisible && (!touch || v.coarse);
+    && !v.clipped && v.dayVisible === (id === 'stickies') && (id !== 'stickies' || v.boardLayout) && (!touch || v.coarse);
   (pass ? ok : bad)(id + ' fits ' + width + 'x' + height + ' without window chrome, clipping or dock overlap',
     JSON.stringify(v) + ' settleSamples=' + measured.samples + ' settleChanges=' + measured.changes);
   return v;
 };
-for (const [width, height, touch, id] of [[787,627,false,'prompts'], [408,489,false,'notes'], [500,900,true,'notes']]) {
+for (const [width, height, touch, id] of [[787,627,false,'prompts'], [408,489,false,'notes'], [500,900,true,'notes'], [408,489,true,'stickies']]) {
   await runWith(function (appId) {
     window.PaperOS.wm.open(appId);
     window.__resizeView = document.querySelector('.desk-view[data-app-id="' + appId + '"]');
@@ -3179,7 +3221,7 @@ await ev('try { window.localStorage.removeItem("paper-os.recovery.v1"); } catch 
 await ev('window.PaperOS.storage.flush()');
 await sleep(260);
 
-// 上面三次改视口各自触发了一次布局保存（180ms 防抖，420ms 落盘）。离开这一段之前
+// 上面改视口各自触发了一次布局保存（180ms 防抖，420ms 落盘）。离开这一段之前
 // 必须先把它落定：留着 pending 的话，下面 navigate 时的 pagehide 会写一份 recovery
 // journal，而 journal 在 init 里优先于 host 快照（无条件覆盖 raw），既有的
 //「更新版本只读」段落就会对着旧 journal 跑，四条断言全红。这与 narrow 段收尾同一机制。
@@ -3194,7 +3236,7 @@ await stageGuard("a workspace from a NEWER version must not hang the desk");
 const newerPage = join(OUT, 'page.newer.html');
 const newerSnapshot = {
   format: 'paper-os/workspace',
-  version: 99,
+  version: 9, // The first unsupported version; K3 also covers the distant-future v99.
   nodes: [],
   stickies: [],
   tasks: [],
@@ -3663,6 +3705,9 @@ if (!enMatch) {
   else bad('the guided tour reads as English', JSON.stringify(tourBad.length ? tourBad : enTour));
   if (enTour?.bodies[1]?.includes('Double-click a blank area') && enTour.bodies[3]?.includes('existing DSH workspace or session') && enTour.bodies[7]?.includes('Content saves automatically')) ok('tour teaches creation, DSH prerequisites and saving');
   else bad('tour teaches creation, DSH prerequisites and saving', JSON.stringify(enTour));
+  const boardLesson = enTour?.bodies[1] || '';
+  ([/drag.*today/i, /pen/i, /connect/i].every((hint) => hint.test(boardLesson)) ? ok : bad)(
+    'the creation lesson covers moving Today, the pen and connecting notes', boardLesson);
 
   // settings -> appearance: the language row reflects prefs.lang and writes it back
   const langPref = await run(function () {

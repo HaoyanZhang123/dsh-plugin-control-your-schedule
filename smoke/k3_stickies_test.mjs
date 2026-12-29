@@ -70,7 +70,7 @@ const PAGE_MUTATIONS = {
     'function moveStickyByKeyboard(card, key) { return;'
   ),
   'new-sticky-default': (text) => text.replace('        var pos = findFreePosition();', '        var pos = { x: 26, y: 26 };'),
-  'drag-no-save': (text) => text.replace('P.data.updateSticky(card.id, { x: nextX, y: nextY });', ''),
+  'drag-no-save': (text) => text.replace('P.data.updateSticky(card.id, { x: nextX, y: nextY });', 'void 0;'),
   'drag-no-user-select': (text) => text.replace(
     '.sticky-board__inner:has(.sticky.is-dragging) .sticky,\n'
     + '.sticky-board__inner:has(.sticky.is-dragging) .sticky * {\n'
@@ -568,8 +568,6 @@ const stickyDragGeometry = () => run(function () {
   var P = window.PaperOS;
   var win = document.querySelector('.desk-view[data-app-id="stickies"]');
   if (!win) return { error: 'no stickies window' };
-  var board = win.querySelector('[data-testid="sticky-board"]');
-  if (board) { board.scrollLeft = 0; board.scrollTop = 0; }
   var cards = win.querySelectorAll('.sticky');
   var viewportW = document.documentElement.clientWidth;
   var viewportH = document.documentElement.clientHeight;
@@ -778,8 +776,6 @@ const classicGeom = await run(function () {
   var P = window.PaperOS;
   var win = document.querySelector('.desk-view[data-app-id="stickies"]');
   if (!win) return { error: 'no stickies window' };
-  var board = win.querySelector('[data-testid="sticky-board"]');
-  if (board) { board.scrollLeft = 0; board.scrollTop = 0; }
   var card = win.querySelector('.sticky');
   if (!card) return { error: 'no card' };
   var handle = card.querySelector('.sticky__drag') || card.querySelector('.sticky__head');
@@ -829,6 +825,162 @@ await runWith(function (wanted) {
   return true;
 }, [SKIN]);
 await waitAnimationsIdle(40);
+
+/* ---------------- Group B3: one world, separate drawing documents ---------------- */
+const boardPoint = async (selector) => {
+  const point = await runWith(async function (sel) {
+    await new Promise(function (done) { requestAnimationFrame(done); });
+    var el = document.querySelector(sel);
+    if (!el || el.disabled) return null;
+    var r = el.getBoundingClientRect();
+    var x = Math.round(r.left + r.width / 2), y = Math.round(r.top + r.height / 2);
+    // The decorative grip has pointer-events:none; its header receives the press.
+    var target = el.matches('.sticky__drag') ? el.closest('.sticky__head') : el;
+    return r.width && r.height && target.contains(document.elementFromPoint(x, y)) ? { x, y } : null;
+  }, [selector]);
+  if (!Number.isFinite(point?.x)) throw new Error('not reachable: ' + selector);
+  return point;
+};
+const boardClick = async (selector) => {
+  const point = await boardPoint(selector);
+  await pressAndMove(point, []);
+  await releaseAt(point);
+  await waitAnimationsIdle();
+};
+const boardDrag = async (from, to) => {
+  await pressAndMove(from, dragPath(from, to));
+  await releaseAt(to);
+  await waitAnimationsIdle();
+};
+const action = (name) => boardClick('#board-tools [data-board-action="' + name + '"]');
+const tool = (name) => boardClick('#board-tools [data-tool="' + name + '"]');
+const boardCheck = (pass, name, detail) => (pass ? ok : bad)(name, JSON.stringify(detail));
+try {
+  const fixture = await run(function () {
+    var P = window.PaperOS;
+    P.wm.open('stickies');
+    P.data.listActiveStickies().forEach(function (s, i) { P.data.updateSticky(s.id, { x: -900, y: -300 - i * 240 }); });
+    var a = P.data.createSticky({ text: 'A', x: 60, y: 48 });
+    var b = P.data.createSticky({ text: 'B', x: 380, y: 48 });
+    P.data.createDrawing({ name: '独立画纸' });
+    return { a: a.id, b: b.id, papers: JSON.stringify(P.data.listDrawings()) };
+  });
+  await waitAnimationsIdle();
+  const first = '.sticky-board__inner .sticky[data-id="' + fixture.a + '"]';
+  const second = '.sticky-board__inner .sticky[data-id="' + fixture.b + '"]';
+  const day = '.sticky-board__inner #day-card .day-card__date';
+  const beforeDay = await boardPoint(day);
+  const dayTarget = { x: beforeDay.x - 80, y: beforeDay.y + 60 };
+  await boardDrag(beforeDay, dayTarget);
+  const afterDay = await boardPoint(day);
+  const today = await ev('window.PaperOS.storage.capture().board.today');
+  boardCheck(Number.isFinite(today?.x) && Number.isFinite(today?.y) && !today.pinned
+    && Math.abs(afterDay.x - dayTarget.x) <= 1 && Math.abs(afterDay.y - dayTarget.y) <= 1,
+    'today moves on the same board and saves its position', { beforeDay, afterDay, today });
+
+  await boardClick('#dock-wrap #board-pen');
+  const pen = await run(function () {
+    var board = document.querySelector('.sticky-board');
+    var r = board.getBoundingClientRect();
+    return { x: Math.round(r.left + 120), y: Math.round(r.top + 344), tool: board.dataset.tool,
+      active: !!document.querySelector('#board-tools [data-tool="pen"][aria-pressed="true"]'),
+      expanded: document.getElementById('board-pen').getAttribute('aria-expanded'),
+      wide: r.width > document.getElementById('stage').clientWidth * 0.85 };
+  });
+  boardCheck(pen.active && pen.expanded === 'true' && pen.tool === 'pen' && pen.wide,
+    'the pen opens directly on the full-width board', pen);
+  const readInk = () => runWith(async function (start) {
+    await new Promise(function (done) { requestAnimationFrame(function () { requestAnimationFrame(done); }); });
+    var canvas = document.querySelector('canvas.board-ink');
+    var rect = canvas.getBoundingClientRect();
+    var x = Math.round((start.x + 60 - rect.left) * canvas.width / rect.width);
+    var y = Math.round((start.y + 24 - rect.top) * canvas.height / rect.height);
+    var pixels = canvas.getContext('2d').getImageData(x - 3, y - 3, 7, 7).data;
+    return { painted: pixels.some(function (v, i) { return i % 4 === 3 && v > 0; }),
+      strokes: window.PaperOS.data.getBoard().strokes };
+  }, [pen]);
+  const clean = await readInk();
+  await boardDrag(pen, { x: pen.x + 120, y: pen.y + 48 });
+  const drawn = await readInk();
+  await action('undo');
+  const undone = await readInk();
+  await action('redo');
+  const redone = await readInk();
+  boardCheck(!clean.painted && clean.strokes.length === 0 && drawn.painted && drawn.strokes.length === 1
+    && drawn.strokes[0].points.length >= 2 && !drawn.strokes[0].eraser && !drawn.strokes[0].highlight
+    && !undone.painted && undone.strokes.length === 0 && redone.painted
+    && JSON.stringify(redone.strokes) === JSON.stringify(drawn.strokes),
+    'pen, undo and redo change both visible ink and stored points', { clean, drawn, undone, redone });
+
+  await tool('connect');
+  await boardDrag(await boardPoint(first + ' .sticky__drag'), await boardPoint(second + ' .sticky__drag'));
+  const wire = () => run(async function () {
+    await new Promise(function (done) { requestAnimationFrame(done); });
+    var hit = document.querySelector('.sticky-board .wire-hit');
+    return hit ? { id: hit.dataset.linkId, path: hit.getAttribute('d'), length: hit.getTotalLength() } : null;
+  });
+  const line = await wire();
+  const linked = await ev('window.PaperOS.data.getBoard().links');
+  await action('undo');
+  const removed = await wire();
+  const noLink = await ev('window.PaperOS.data.getBoard()');
+  await action('redo');
+  const restored = await ev('window.PaperOS.storage.capture().board');
+  boardCheck(linked.length === 1 && linked[0].from === fixture.a && linked[0].to === fixture.b
+    && line?.id === linked[0].id && line.length > 0 && removed === null && (await wire())?.path === line.path
+    && noLink.links.length === 0 && JSON.stringify(noLink.strokes) === JSON.stringify(drawn.strokes)
+    && JSON.stringify(restored.links) === JSON.stringify(linked) && JSON.stringify(restored.strokes) === JSON.stringify(drawn.strokes),
+    'a connector between two stickies undoes independently of ink and redoes into the snapshot', linked);
+  await tool('select');
+  await action('more');
+  boardCheck(await ev('document.querySelector(\'#board-tools [data-board-action="more"]\').getAttribute("aria-expanded") === "true"'),
+    'more opens the secondary board controls');
+  await action('pin-today');
+  const pinnedDay = await boardPoint('#day-card .day-card__date');
+  await tool('pan');
+  const panTo = { x: pen.x + 64, y: pen.y - 48 };
+  await boardDrag(pen, panTo);
+  const pinned = await ev('window.PaperOS.data.getBoard().today');
+  const panned = await ev('window.PaperOS.data.getBoard().view');
+  const fixedDay = await boardPoint('#day-card .day-card__date');
+  boardCheck(pinned?.pinned && panned.x === 64 && panned.y === -48 && fixedDay.x === pinnedDay.x && fixedDay.y === pinnedDay.y,
+    'pin today keeps it at the same screen position while panning', { pinnedDay, fixedDay, panned });
+  await action('reset');
+  await action('reset-today');
+  const resetDay = await boardPoint(day);
+  boardCheck(await ev('window.PaperOS.data.getBoard().today === null') && resetDay.x === beforeDay.x && resetDay.y === beforeDay.y,
+    'reset today restores its original automatic placement', { resetDay, beforeDay });
+  await tool('select');
+  await boardClick(first + ' .sticky__text');
+  await send('Input.insertText', { text: '可编辑' });
+  const edited = await runWith(function (id) {
+    var P = window.PaperOS;
+    var card = document.querySelector('.sticky[data-id="' + id + '"]');
+    return { value: card.querySelector('.sticky__text').value, text: P.data.listStickies().find(function (s) { return s.id === id; }).text,
+      papers: JSON.stringify(P.data.listDrawings()), strokes: P.data.getBoard().strokes, links: P.data.getBoard().links };
+  }, [fixture.a]);
+  boardCheck(edited.value.includes('可编辑') && edited.text === edited.value && JSON.stringify(edited.strokes) === JSON.stringify(drawn.strokes)
+    && JSON.stringify(edited.links) === JSON.stringify(linked), 'select restores native sticky editing without changing the drawing', edited.value);
+  boardCheck(edited.papers === fixture.papers, 'board actions leave the independent drawing shelf byte-identical', edited.papers.length);
+  await action('minus');
+  const zoom = await ev('window.PaperOS.data.getBoard().view.zoom');
+  const zoomedPath = await wire();
+  const handle = await boardPoint(first + ' .sticky__drag');
+  const dx = Math.round(-100 * zoom), dy = Math.round(-80 * zoom);
+  await boardDrag(handle, { x: handle.x + dx, y: handle.y + dy });
+  const moved = await runWith(function (id) {
+    var item = window.PaperOS.storage.capture().stickies.find(function (s) { return s.id === id; });
+    return { x: item.x, y: item.y };
+  }, [fixture.a]);
+  const newPath = await wire();
+  boardCheck(zoom >= 0.25 && zoom < 1 && moved.x === 60 + Math.round(dx / zoom) && moved.y === 48 + Math.round(dy / zoom)
+    && moved.x < 0 && moved.y < 0 && newPath?.id === line.id && newPath.path !== zoomedPath.path,
+    'zoomed sticky drag reaches negative coordinates with the connector attached', { zoom, moved, newPath });
+  await action('reset');
+  await action('close');
+} catch (error) {
+  bad('real board interactions complete', String(error.stack || error));
+}
 
 /* ---------------- Group C: 04 §8 boundary states ---------------- */
 const emptyState = await run(function () {

@@ -1,12 +1,12 @@
 <p align="center">
-  <img src="assets/screenshots/v1-cover.png" alt="Paper Isle v1.0.0 flat desk with sticky notes, calendar and bottom dock" width="100%">
+  <img src="assets/screenshots/free-board-1.1.png" alt="Free Board: three sticky notes around the Today card, a hand-drawn arrow, a connector, a sun and a smile" width="100%">
 </p>
 
 <h1 align="center">Paper Isle</h1>
-<p align="center">Sticky notes, paper pages, calendar tasks, drawings and a reusable prompt library on one desk inside DSH.</p>
+<p align="center">Jot down ideas, sketch in the margins and connect sticky notes inside DSH.</p>
 <p align="center"><a href="README.zh.md">中文</a></p>
 
-> Panel plugin v1.0.0
+> v1.1.0 · Free Board
 
 <p align="center">
   <a href="https://nodejs.org/"><img src="https://img.shields.io/badge/Node.js-%E2%89%A522-339933" alt="Node.js 22 or newer"></a>
@@ -38,14 +38,18 @@ Since 0.6.0 there are two skins with identical features, only the look differs: 
 
 Switch in Settings → Appearance → "Desk look" without reloading the page. A fresh install asks once, each upgrade asks once more, and "Don't remind me again" stops it for good.
 
-### Sticky notes
+### Free Board
+
+Select the **Desk pen** to the left of the dock (`B`) to draw behind the notes. The drawing booklet stays separate. Press `Esc` to leave drawing mode, or choose Select to move or delete strokes.
+
+- **Lines**: hold `Shift` for a straight line. Freehand ink stays put. Choose Connect, then tap two notes or drag between them to create a line that follows the notes. Select a line to change its colour, arrowheads or endpoints under More tools.
+- **Navigation**: drag empty space, hold Space and drag, or use the middle mouse button to pan. Use `Alt + wheel`, pinch or the zoom buttons for 25%–300%. Click the percentage to reset or Fit all to centre the content. Positions and the view are saved with the workspace.
+- **Undo**: with the palette open, `Ctrl/Cmd + Z` and `Ctrl/Cmd + Shift + Z` undo and redo strokes and connections. Text editing keeps native undo. The board allows up to 2,000 strokes, 100,000 sampled points and 2,000 connections.
 
 - Short thoughts, saved automatically; **the whole sheet can be dragged** (except the body text, scrollbar, colour swatches and delete button), and the one you touched last stays on top.
 - The body uses the bundled **LXGW WenKai** handwriting face; you can switch to a system face or a paper serif in Settings.
 - **The trash keeps notes for 7 days**. Empty notes are discarded immediately. Double-click an empty spot to add a note, or search by text and linked name.
 - **Checklists**: the list icon turns a note into a checklist and back. Each line gets a checkbox and the footer shows progress. Plain-note mode displays clean text, while switching back to the checklist restores the checked state. Legacy Markdown checklist data remains readable and export-compatible.
-
-<img width="1617" alt="Paper Isle v1.0.0 sticky notes freely placed on the flat desk" src="assets/screenshots/v1-modern-stickies-wide.png">
 
 ### Paper pages
 
@@ -82,12 +86,10 @@ Switch in Settings → Appearance → "Desk look" without reloading the page. A 
 
 ### Desk and dock
 
-- **Today card**: check off the first three pending calendar tasks directly from the wide sticky view. Sticky checklists and calendar tasks stay independent.
+- **Today card**: in Select mode, drag the date to move the card beside your notes. Use More tools to pin it to the screen, unpin it or reset its position. Checking a calendar task never changes a sticky checklist.
 - **Dock**: click to switch views. Clicking again keeps the current view open. Drag icons or press `Alt + ←/→` to reorder them. The transition follows the dock order and respects reduced motion.
 - **Commands and apps**: the first item in Settings, reachable with `Ctrl/Cmd + K`; search apps, pages or actions, `↑↓` to select, `Enter` to run.
 - **First-run tour**: nine hands-on steps demonstrate dock switching, double-click creation, checklists, `@` links, session navigation, returning to the source, manual task completion, backup and reduced motion. Exercises do not write real records.
-
-<img width="1448" alt="Paper Isle v1.0.0 bottom dock and saved status" src="assets/screenshots/v1-modern-dock.png">
 
 ### DSH workspace and session links
 
@@ -103,14 +105,14 @@ A session link opens that conversation. Workspace links prefer the latest availa
 
 ### Data and upgrades
 
-- **Back up before upgrading**: schema v7 adds references without turning existing `@` text into links. Older builds do not understand v7. Avoid switching between writers. Copy the whole `control-your-schedule` directory, including images: `workspace.prev.json` and versioned backups contain snapshots but not the image bytes.
+- **Back up before upgrading**: schema v8 adds board data and retains existing notes and drawings. Older builds cannot read v8. Avoid switching between writers. Copy the whole `control-your-schedule` directory, including images: `workspace.prev.json` and versioned backups contain snapshots but not the image bytes.
 - **Conflicts**: the host checks revisions before writing. If the workspace changed elsewhere, export your edits before reopening it. Startup does not automatically delete unreferenced images.
 
 ## Installation
 
 The plugin is installed into DSH itself. DSH does not auto-update installed plugins: upgrading means uninstalling and reinstalling.
 
-### From npm (recommended)
+### From npm
 
 DSH → Plugins → Add plugin, then enter:
 
@@ -118,7 +120,7 @@ DSH → Plugins → Add plugin, then enter:
 dsh-plugin-control-your-schedule
 ```
 
-A version can be pinned too: `dsh-plugin-control-your-schedule@1.0.0`.
+The package name installs the latest version on npm. If it is older than 1.1.0, use the GitHub repository below for Free Board.
 
 ### From GitHub
 
@@ -219,7 +221,7 @@ python smoke/run_all_checks.py --cdp
 
 ## Releases
 
-- Current version: **1.0.0**
+- Current version: [v1.1.0 · Free Board](https://github.com/HaoyanZhang123/dsh-plugin-control-your-schedule/releases/tag/v1.1.0)
 - [CHANGELOG.md](CHANGELOG.md) · [Releases](https://github.com/HaoyanZhang123/dsh-plugin-control-your-schedule/releases) · [npm](https://www.npmjs.com/package/dsh-plugin-control-your-schedule)
 
 ## License

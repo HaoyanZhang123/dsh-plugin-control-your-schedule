@@ -579,25 +579,34 @@ const evaluateViewContract = function (expected, away, roundTrip) {
   const view = views.find((v) => v.dataset.appId === expected);
   const body = view && view.querySelector('.window__body');
   const dock = document.getElementById('dock').getBoundingClientRect();
-  const day = document.getElementById('day-card').getBoundingClientRect();
+  const dayCard = document.getElementById('day-card');
+  const day = dayCard.getBoundingClientRect();
+  const board = body && body.querySelector('.sticky-board');
+  const pen = document.querySelector('#dock-wrap #board-pen');
   const rect = body && body.getBoundingClientRect();
   const controls = Array.from(document.querySelectorAll('#dock [data-dock-app],#dock [data-testid=dock-home],#dock #settings-btn,#dock #save-pill'));
-  const reachable = controls.length === 8 && controls.every((el) => {
+  const canReach = (el) => {
     const r = el.getBoundingClientRect();
     return r.width > 0 && r.height > 0 && r.left >= -1 && r.right <= innerWidth + 1 && r.bottom <= innerHeight + 1
       && el.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2));
-  });
+  };
+  const reachable = controls.length === 8 && controls.every(canReach);
   const isolated = views.every((el) => el === view ? !el.hidden && !el.inert : el.hidden && el.inert && !el.getClientRects().length);
   const cached = !roundTrip || views.some((v) => v.dataset.appId === away && v.hidden && v.inert);
-  const expectedDay = expected === 'stickies' && innerWidth > 900;
+  const expectedDay = expected === 'stickies';
+  // The v4 fixture migrates to an unpinned card inside the board, even at 420px.
+  const boardLayout = expectedDay ? !!board && board.querySelector('.sticky-board__inner #day-card') === dayCard
+    && board.clientWidth >= rect.width * 0.9 && rect.width >= innerWidth * 0.85
+    && day.height > 0 && day.left < rect.right && day.top < rect.bottom && !!pen && canReach(pen)
+    : !!pen && !pen.getClientRects().length;
   const fits = !!rect && rect.width > innerWidth / 2 && rect.height > innerHeight / 2 && rect.left >= -1 && rect.top >= -1
-    && rect.right <= innerWidth + 1 && rect.bottom <= dock.top + 1 && (!expectedDay || rect.right <= day.left + 1);
+    && rect.right <= innerWidth + 1 && rect.bottom <= dock.top + 1;
   const overflowX = root.scrollWidth - root.clientWidth;
   const pass = root.dataset.skin === 'classic' && stage.dataset.view === expected && isolated && cached && reachable && fits
-    && (day.width > 0) === expectedDay && overflowX === 0 && body.children.length > 0
+    && boardLayout && (day.width > 0) === expectedDay && overflowX === 0 && body.children.length > 0
     && !document.querySelector('.window,#topbar,.window__titlebar,.window__load-error');
   return { pass, viewport: [innerWidth, innerHeight], stage: stage.dataset.view, expected, isolated, cached, reachable, fits, overflowX,
-    day: day.width, rect: rect && [rect.left, rect.top, rect.width, rect.height], dockTop: dock.top };
+    day: day.width, boardLayout, rect: rect && [rect.left, rect.top, rect.width, rect.height], dockTop: dock.top };
 };
 
 await send('Page.enable');
